@@ -14,6 +14,9 @@ import { isEmptyValue, valueToText } from './spTypes';
 import { localizeDefinition } from './translate';
 import { createDefinition } from './model';
 import { buildFormLink, parseDateParam, parseSimpleValue, prefillParams, readUrlParams } from './urlPrefill';
+import { checkScriptSource, findForbiddenCode, listTrustedHosts, parseCsp } from './scriptPolicy';
+import { audienceKey, resolveForm, suggestKey, validateVariants } from './variants';
+import { IFormDefinition, IFormVariant, normalizeDefinition } from './model';
 /* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any */
 const fs: any = require('fs');
 const path: any = require('path');
@@ -112,6 +115,15 @@ describe('scriptEngine', () => {
     expect(host.validate('Notiz', '')).toBe('Notiz fehlt');
     expect(errors).toHaveLength(0);
     expect(checkScriptSyntax('form.onReady(() => {')).not.toBe('');
+  });
+  it('reicht erhöhte Einträge und Folgeaktionen weiter', async () => {
+    const calls: unknown[] = [];
+    const bridge = { mode: 'new', urlParams: {}, reportError: (x: string) => calls.push(x), createElevated: async (target: string, fields: unknown) => { calls.push([target, fields]); return { id: '5' }; } } as unknown as IScriptHostBridge;
+    const host = new FormScriptHost(bridge);
+    host.run("form.onAfterSave(async id => { const r = await form.elevated.createItem('journal', { Ref: id }); if (r.id === '5' && id === 2) throw new Error('kaputt'); });");
+    expect(await host.runAfterSave(1)).toBe('');
+    expect(await host.runAfterSave(2)).toBe('kaputt');
+    expect(calls).toEqual([['journal', { Ref: 1 }], ['journal', { Ref: 2 }]]);
   });
 });
 
@@ -248,5 +260,77 @@ describe('URL-Vorbelegung', () => {
     const opts = { webUrl: 'https://contoso.sharepoint.com/sites/test', listId: 'abc', listUrl: '/sites/test/Lists/Orders', contentTypeId: '0x0100', values: { Title: 'A & B', Status: '' } };
     expect(buildFormLink({ ...opts, viaListPanel: true })).toBe('https://contoso.sharepoint.com/sites/test/Lists/Orders?fdOpen=new&fd_Title=A%20%26%20B');
     expect(buildFormLink({ ...opts, viaListPanel: false })).toContain('/_layouts/15/SPListForm.aspx?PageType=8&List=%7Babc%7D');
+  });
+});
+
+describe('Skript-Quellen', () => {
+  const origin = 'https://contoso.sharepoint.com';
+  const csp = parseCsp("frame-ancestors 'self' teams.microsoft.com, script-src 'unsafe-eval' 'self' 'nonce-abc' https: * https://cdn.contoso.ch/libs/ https://cdn.jsdelivr.net/npm/dayjs@1.11.13/dayjs.min.js *.cdn.office.net; report-uri /x");
+  const reason = (url: string): string => checkScriptSource(url, origin, csp).reason;
+
+  it('erlaubt den eigenen Tenant und freigegebene Quellen', () => {
+    expect(reason('/sites/a/SiteAssets/lib.js')).toBe('tenant');
+    expect(reason('https://CONTOSO.sharepoint.com/sites/a/SiteAssets/lib.js')).toBe('tenant');
+    expect(reason('https://cdn.contoso.ch/libs/a/b.js')).toBe('admin');
+    expect(reason('https://cdn.jsdelivr.net/npm/dayjs@1.11.13/dayjs.min.js')).toBe('admin');
+    expect(reason('https://res-1.cdn.office.net/x.js')).toBe('admin');
+  });
+  it('lehnt alles andere ab', () => {
+    ['https://evil.example/x.js', 'https://cdn.contoso.ch/other/x.js', 'https://cdn.contoso.ch/libs/../x.js', 'https://cdn.jsdelivr.net/npm/other.js', 'https://cdn.office.net/x.js', 'https://evilcdn.office.net/x.js', 'https://contoso.sharepoint.com.evil.example/x.js', '//evil.example/x.js', '\\\\evil.example/x.js', 'https://cdn.contoso.ch:8443/libs/x.js', 'https://fabrikam.sharepoint.com/x.js'].forEach((u) => expect([u, reason(u)]).toEqual([u, 'untrusted']));
+    expect(reason('http://cdn.contoso.ch/libs/x.js')).toBe('notHttps');
+    expect(reason('data:text/javascript,alert(1)')).toBe('notHttps');
+    expect(reason('https://contoso.sharepoint.com@evil.example/x.js')).toBe('invalid');
+    expect(reason('/_layouts/15/download.aspx?SourceUrl=/x.js')).toBe('notScript');
+    expect(reason(' ')).toBe('empty');
+  });
+  it('lehnt externe Quellen ab, wenn keine Richtlinie lesbar ist, und verlangt alle Richtlinien', () => {
+    expect(parseCsp(null)).toEqual([]);
+    expect(checkScriptSource('https://cdn.contoso.ch/libs/x.js', origin, []).ok).toBe(false);
+    const two = parseCsp('script-src https://a.example, script-src https://b.example');
+    expect(checkScriptSource('https://a.example/x.js', origin, two).ok).toBe(false);
+    expect(listTrustedHosts(csp)).toEqual(['*.cdn.office.net', 'https://cdn.contoso.ch/libs/', 'https://cdn.jsdelivr.net/npm/dayjs@1.11.13/dayjs.min.js']);
+  });
+  it('erkennt nachgeladenen Code', () => {
+    ["import('https://x/y.js')", 'eval("1")', '(0, eval)("1")', "new Function('x')", "document.createElement('script')"].forEach((c) => expect(findForbiddenCode(c)).not.toBe(''));
+    expect(findForbiddenCode("form.onReady(function () { form.field('Title').value = 'Evaluation'; });")).toBe('');
+    const s = createFieldSettings();
+    s.defaultValue = { mode: 'formula', formula: "eval('1')" };
+    expect(computeDefault(field('text'), s, {}, undefined).error).toContain('eval');
+  });
+});
+
+describe('Weitere Formulare', () => {
+  const variant = (key: string, patch: Partial<IFormVariant> = {}): IFormVariant => ({ id: key, key, name: key, modes: ['new'], audience: [], definition: createDefinition([]), ...patch });
+  const hr = { type: 'sharepoint' as const, id: '7', title: 'HR' };
+  const it7 = { type: 'entra' as const, id: 'ABC', title: 'IT' };
+  const root: IFormDefinition = { ...createDefinition(['Title']), variants: [variant('link'), variant('hr', { audience: [hr] }), variant('it', { audience: [it7] })] };
+  const as = (...keys: string[]): ((g: typeof hr | typeof it7) => boolean) => (g: typeof hr | typeof it7): boolean => keys.indexOf(audienceKey(g)) >= 0;
+  const pick = (mode: 'new' | 'edit', params: Record<string, string>, ...keys: string[]): string => {
+    const r = resolveForm(root, mode, params, as(...keys));
+    return `${r.variant ? r.variant.key : 'standard'}${r.notice ? '!' : ''}`;
+  };
+
+  it('wählt nach Parameter, Zielgruppe und Reihenfolge', () => {
+    expect(pick('new', {})).toBe('standard');
+    expect(pick('new', { fdform: 'LINK' })).toBe('link');
+    expect(pick('new', {}, 'sharepoint:7', 'entra:abc')).toBe('hr');
+    expect(pick('new', { fdForm: 'it' }, 'sharepoint:7', 'entra:abc')).toBe('it');
+    expect(pick('new', { fdForm: 'it' })).toBe('standard!');
+    expect(pick('new', { fdForm: 'gibtsnicht' }, 'sharepoint:7')).toBe('hr!');
+    expect(pick('edit', { fdForm: 'hr' }, 'sharepoint:7')).toBe('standard');
+  });
+  it('prüft Schlüssel und behält Formulare beim Normalisieren', () => {
+    expect(validateVariants(root.variants || [])).toBe('');
+    expect(validateVariants([variant('a'), variant('A')])).toContain('mehrfach');
+    expect(validateVariants([variant('a b')])).toContain('Schlüssel');
+    expect(suggestKey('Störung Büro', ['stoerung-buero'])).toBe('stoerung-buero-2');
+    const n = normalizeDefinition(JSON.parse(JSON.stringify(root)));
+    expect((n.variants || []).map((v) => v.key)).toEqual(['link', 'hr', 'it']);
+    expect(normalizeDefinition(createDefinition(['Title'])).variants).toEqual([]);
+  });
+  it('setzt den Schlüssel in den Link', () => {
+    const opts = { webUrl: 'https://contoso.sharepoint.com/sites/test', listId: 'abc', listUrl: '/sites/test/Lists/Orders', contentTypeId: '0x0100', values: { Title: 'A' }, formKey: 'hr' };
+    expect(buildFormLink({ ...opts, viaListPanel: true })).toContain('?fdOpen=new&fdForm=hr&fd_Title=A');
+    expect(buildFormLink({ ...opts, viaListPanel: false })).toContain('&fdForm=hr&fd_Title=A');
   });
 });

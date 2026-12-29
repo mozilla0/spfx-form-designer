@@ -2,6 +2,7 @@ import { DefaultMode, IFieldSettings } from './model';
 import { FieldKind, FieldValue, FieldValues, ICurrentUser, ISpField } from './spTypes';
 import { addDays, addWorkdays, endOfMonth, formatDate, today, toIsoDate } from './dateUtils';
 import { t } from './i18n';
+import { findForbiddenCode } from './scriptPolicy';
 
 export interface IDefaultResult {
   has: boolean;
@@ -108,6 +109,10 @@ export function computeDefault(field: ISpField, settings: IFieldSettings, values
         const formula = (rule.formula || '').trim();
         if (!formula) {
           return { has: true, error: t('Die Formel ist leer.') };
+        }
+        const forbidden = findForbiddenCode(formula);
+        if (forbidden) {
+          return { has: true, error: t('Nicht erlaubt in Formeln: {0}', forbidden) };
         }
         // eslint-disable-next-line no-new-func
         const fn = new Function('today', 'addDays', 'addWorkdays', 'endOfMonth', 'field', 'user', `"use strict"; return (${formula}\n);`);

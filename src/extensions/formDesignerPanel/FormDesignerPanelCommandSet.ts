@@ -11,6 +11,9 @@ import { FormMode } from '../../common/model';
 import { IContentTypeInfo, SpService } from '../../common/spService';
 import { ICurrentUser } from '../../common/spTypes';
 import { IListFormConfig, isOverlayOpen, openFormOverlay } from '../../common/components/FormOverlay';
+import { createElevatedClient, ElevatedCreate } from '../../common/elevated';
+import { loadMembership } from '../../common/audience';
+import { audiencesOf, FORM_PARAM, MembershipCheck, resolveForm } from '../../common/variants';
 import { setCulture } from '../../common/i18n';
 
 export interface IFormDesignerPanelCommandSetProperties {}
@@ -49,6 +52,8 @@ function definitionUrlOf(ct: IContentTypeInfo): string | undefined {
 export default class FormDesignerPanelCommandSet extends BaseListViewCommandSet<IFormDesignerPanelCommandSetProperties> {
   private _sp!: SpService;
   private _configs: IListFormConfig[] = [];
+  private _createElevated!: ElevatedCreate;
+  private _isMember: MembershipCheck = () => false;
   private _ready: boolean = false;
   private _listId: string = '';
 
@@ -61,6 +66,7 @@ export default class FormDesignerPanelCommandSet extends BaseListViewCommandSet<
     }
     this._listId = list.id.toString().toLowerCase();
     this._sp = new SpService(this.context.spHttpClient, ctx.web.absoluteUrl, ctx.web.serverRelativeUrl);
+    this._createElevated = createElevatedClient(this._sp, this.context.aadHttpClientFactory);
     registerList(this._listId, list.serverRelativeUrl, (req, via) => this.handle(req, via));
 
     const diag: Command | undefined = this.tryGetCommand('FD_DIAG');
@@ -120,6 +126,10 @@ export default class FormDesignerPanelCommandSet extends BaseListViewCommandSet<
         configs.push({ contentTypeId: ct.id, definition: normalizeDefinition(def) });
       }
     }
+    const groups = audiencesOf(configs.map((c) => c.definition));
+    if (groups.length) {
+      this._isMember = await loadMembership(groups, this._sp, this.context.msGraphClientFactory);
+    }
     this._configs = configs;
   }
 
@@ -138,7 +148,7 @@ export default class FormDesignerPanelCommandSet extends BaseListViewCommandSet<
       const clean = new URL(window.location.href);
       ['fdOpen', 'fdopen', 'fdId', 'fdid'].forEach((k) => clean.searchParams.delete(k));
       Object.keys(params)
-        .filter((k) => k.toLowerCase().indexOf('fd_') === 0)
+        .filter((k) => k.toLowerCase().indexOf('fd_') === 0 || k.toLowerCase() === FORM_PARAM.toLowerCase())
         .forEach((k) => clean.searchParams.delete(k));
       window.history.replaceState(window.history.state, '', clean.href);
     } catch {
@@ -166,7 +176,8 @@ export default class FormDesignerPanelCommandSet extends BaseListViewCommandSet<
         return false;
       }
     }
-    const layout = candidates[0].definition.layout;
+    const urlParams = { ...readUrlParams(req.url), ...(extraParams || {}) };
+    const layout = resolveForm(candidates[0].definition, req.mode, urlParams, this._isMember).definition.layout;
     const mode = displayModeOf(layout, req.mode);
     // Ein expliziter Aufruf per fdOpen öffnet auch dann ein Panel, wenn «Ganze Seite» eingestellt ist.
     if (mode === 'page' && via !== 'fdOpen') {
@@ -180,7 +191,9 @@ export default class FormDesignerPanelCommandSet extends BaseListViewCommandSet<
       currentUser: this.currentUser(),
       displayMode: mode === 'page' ? 'panel' : mode,
       cssWidth: panelCssWidth(layout),
-      urlParams: { ...readUrlParams(req.url), ...(extraParams || {}) }
+      urlParams,
+      isMember: this._isMember,
+      createElevated: this._createElevated
     });
     fdLog(`Formular «${req.mode}» als ${mode === 'dialog' ? 'Dialog' : 'Panel'} geöffnet (${via})`);
     return true;

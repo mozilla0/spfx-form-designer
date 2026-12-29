@@ -2,6 +2,7 @@ import { FieldValue, FieldValues, ILookupValue, ISpField, ITermValue, IUserValue
 import { SpService } from './spService';
 import { addDays, toIsoDate } from './dateUtils';
 import { t } from './i18n';
+import { FORM_PARAM } from './variants';
 
 /**
  * Vorbelegung von Formularfeldern über URL-Parameter.
@@ -175,11 +176,14 @@ export function buildFormLink(options: {
   contentTypeId: string;
   values: Record<string, string>;
   viaListPanel: boolean;
+  /** Schlüssel eines weiteren Formulars (fdForm). */
+  formKey?: string;
 }): string {
-  const extra = Object.keys(options.values)
+  const prefill = Object.keys(options.values)
     .filter((k) => options.values[k] !== '')
     .map((k) => `${URL_PREFIX}${encodeURIComponent(k)}=${encodeURIComponent(options.values[k])}`)
     .join('&');
+  const extra = [options.formKey ? `${FORM_PARAM}=${encodeURIComponent(options.formKey)}` : '', prefill].filter(Boolean).join('&');
   const origin = options.webUrl.replace(/^(https?:\/\/[^/]+).*$/, '$1');
   if (options.viaListPanel) {
     return `${origin}${encodeURI(options.listUrl)}?fdOpen=new${extra ? `&${extra}` : ''}`;

@@ -2,7 +2,9 @@ import { FormMode } from './model';
 import { FieldValue, ICurrentUser } from './spTypes';
 import { scriptDateHelpers, toIsoDate } from './dateUtils';
 import { SpService } from './spService';
+import { ElevatedCreate } from './elevated';
 import { t } from './i18n';
+import { findForbiddenCode } from './scriptPolicy';
 
 export type MessageKind = 'info' | 'warning' | 'error' | 'success';
 
@@ -13,6 +15,8 @@ export interface IScriptHostBridge {
   /** Alle Query-Parameter der Formular-URL. */
   urlParams: Record<string, string>;
   sp?: SpService;
+  /** Element mit erhöhten Rechten erstellen (Azure Function). */
+  createElevated?: ElevatedCreate;
   hasField(name: string): boolean;
   fieldKind(name: string): string | undefined;
   getValue(name: string): FieldValue;
@@ -28,6 +32,7 @@ export interface IScriptHostBridge {
 type ChangeHandler = (value: FieldValue) => void;
 type Validator = (value: FieldValue) => unknown;
 type SaveHandler = () => unknown;
+type AfterSaveHandler = (itemId: number) => unknown;
 
 /**
  * Führt das Formular-Skript aus und verwaltet die registrierten Ereignisse.
@@ -39,10 +44,18 @@ export class FormScriptHost {
   private readonly validators: Record<string, Validator[]> = {};
   private readonly beforeSave: SaveHandler[] = [];
 
+  private readonly afterSave: AfterSaveHandler[] = [];
+
   constructor(private readonly bridge: IScriptHostBridge) {}
 
-  public run(script: string): void {
+  /** «libs» enthält die geprüften externen Bibliotheken (form.libs). */
+  public run(script: string, libs: Record<string, unknown> = {}): void {
     if (!script || !script.trim()) {
+      return;
+    }
+    const forbidden = findForbiddenCode(script);
+    if (forbidden) {
+      this.bridge.reportError(t('Das Formular-Skript wurde nicht ausgeführt. Nachladen von Code ist nicht erlaubt: {0}. Externe Dateien unter «Skript-Quellen» eintragen.', forbidden));
       return;
     }
     let runner: (form: unknown) => void;
@@ -53,7 +66,7 @@ export class FormScriptHost {
       this.bridge.reportError(t('Syntaxfehler im Formular-Skript: {0}', (e as Error).message));
       return;
     }
-    this.safe(() => runner(this.createApi()));
+    this.safe(() => runner(this.createApi(libs)));
   }
 
   public fireReady(): void {
@@ -90,6 +103,18 @@ export class FormScriptHost {
     return '';
   }
 
+  /** Führt alle onAfterSave-Handler aus. Liefert eine Fehlermeldung oder einen leeren Text. */
+  public async runAfterSave(itemId: number): Promise<string> {
+    for (const fn of this.afterSave) {
+      try {
+        await Promise.resolve(fn(itemId));
+      } catch (e) {
+        return (e as Error).message || String(e);
+      }
+    }
+    return '';
+  }
+
   private safe<T>(fn: () => T): T | undefined {
     try {
       return fn();
@@ -99,7 +124,7 @@ export class FormScriptHost {
     }
   }
 
-  private createApi(): unknown {
+  private createApi(libs: Record<string, unknown>): unknown {
     const bridge = this.bridge;
     const host = this;
     const field = (name: string): unknown => {
@@ -147,6 +172,7 @@ export class FormScriptHost {
 
     return {
       field,
+      libs,
       type: bridge.mode,
       urlParams: { ...bridge.urlParams },
       get title(): string {
@@ -166,11 +192,18 @@ export class FormScriptHost {
             post: (path: string, body?: unknown) => bridge.sp!.post(path, body)
           }
         : undefined,
+      elevated: {
+        createItem: (target: string, fields: Record<string, unknown>): Promise<{ id: string }> =>
+          bridge.createElevated ? bridge.createElevated(String(target), { ...fields }) : Promise.reject(new Error(t('Einträge mit erhöhten Rechten sind hier nicht verfügbar.')))
+      },
       onReady(fn: () => void): void {
         host.ready.push(fn);
       },
       onBeforeSave(fn: SaveHandler): void {
         host.beforeSave.push(fn);
+      },
+      onAfterSave(fn: AfterSaveHandler): void {
+        host.afterSave.push(fn);
       },
       showMessage(text: string, kind?: MessageKind): void {
         bridge.showMessage(String(text), kind && ['info', 'warning', 'error', 'success'].indexOf(kind) >= 0 ? kind : 'info');

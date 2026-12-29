@@ -1,0 +1,10 @@
+node_modules/
+dist/
+lib/
+lib-commonjs/
+jest-output/
+release/
+sharepoint/
+temp/
+*.log
+api/local.settings.json

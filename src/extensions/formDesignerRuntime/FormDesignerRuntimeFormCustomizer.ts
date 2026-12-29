@@ -9,6 +9,9 @@ import { SpService } from '../../common/spService';
 import { FieldValues, ICurrentUser, ISpField } from '../../common/spTypes';
 import { applyPanelWidth, panelCssWidth } from '../../common/panelSize';
 import { readUrlParams } from '../../common/urlPrefill';
+import { createElevatedClient, ElevatedCreate } from '../../common/elevated';
+import { loadMembership } from '../../common/audience';
+import { audiencesOf, IResolvedForm, MembershipCheck, resolveForm } from '../../common/variants';
 import FormDesignerRuntime, { IFormDesignerRuntimeProps } from './components/FormDesignerRuntime';
 import { setCulture, t } from '../../common/i18n';
 
@@ -21,9 +24,11 @@ const LOG_SOURCE: string = 'FormDesignerRuntimeFormCustomizer';
  */
 export default class FormDesignerRuntimeFormCustomizer extends BaseFormCustomizer<IRuntimeProperties> {
   private _sp!: SpService;
+  private _createElevated!: ElevatedCreate;
   private _definition: IFormDefinition | undefined;
   private _fields: ISpField[] = [];
   private _values: FieldValues = {};
+  private _isMember: MembershipCheck = () => false;
   private _loadError: string = '';
   /** Wechsel von «Anzeigen» zu «Bearbeiten» im selben Formular (Seite oder Panel). */
   private _editRequested: boolean = false;
@@ -33,6 +38,7 @@ export default class FormDesignerRuntimeFormCustomizer extends BaseFormCustomize
     setCulture(this.context.pageContext.cultureInfo.currentUICultureName);
     const web = this.context.pageContext.web;
     this._sp = new SpService(this.context.spHttpClient, web.absoluteUrl, web.serverRelativeUrl);
+    this._createElevated = createElevatedClient(this._sp, this.context.aadHttpClientFactory);
     try {
       if (!this.properties || !this.properties.definitionUrl) {
         throw new Error(t('Für dieses Formular ist keine Formulardefinition hinterlegt. Bitte im Form Designer erneut bereitstellen.'));
@@ -47,6 +53,10 @@ export default class FormDesignerRuntimeFormCustomizer extends BaseFormCustomize
       }
       this._definition = normalizeDefinition(definition);
       this._fields = fields;
+      const groups = audiencesOf([this._definition]);
+      if (groups.length) {
+        this._isMember = await loadMembership(groups, this._sp, this.context.msGraphClientFactory);
+      }
       if (this.context.itemId) {
         this._values = await this._sp.getItem(listId, this.context.itemId, fields);
       }
@@ -57,24 +67,29 @@ export default class FormDesignerRuntimeFormCustomizer extends BaseFormCustomize
   }
 
   public render(): void {
+    const urlParams = readUrlParams(window.location.href);
+    const resolved: IResolvedForm | undefined = this._definition ? resolveForm(this._definition, this.mode(), urlParams, this._isMember) : undefined;
     const element: React.ReactElement<IFormDesignerRuntimeProps> = React.createElement(FormDesignerRuntime, {
-      definition: this._definition,
+      definition: resolved ? resolved.definition : undefined,
+      notice: resolved ? resolved.notice : undefined,
       fields: this._fields,
       values: this._values,
       mode: this.mode(),
       loadError: this._loadError,
       currentUser: this.currentUser(),
       sp: this._sp,
-      onSubmit: (values: FieldValues) => this.save(values),
+      onSubmit: (values: FieldValues) => this._sp.saveItem(this.context.list.guid.toString(), this.context.itemId, this._fields, values),
+      onSaved: () => this.formSaved(),
+      createElevated: this._createElevated,
       onClose: () => this.formClosed(),
       onRequestEdit: this.context.itemId ? () => this.switchToEdit() : undefined,
-      urlParams: readUrlParams(window.location.href)
+      urlParams
     });
     ReactDOM.render(element, this.domElement);
 
     // Experimentell: Panelbreite gemäss Formulardefinition (nur im Listen-Panel wirksam).
-    if (!this._resetPanelWidth && this._definition) {
-      this._resetPanelWidth = applyPanelWidth(this.domElement, panelCssWidth(this._definition.layout));
+    if (!this._resetPanelWidth && resolved) {
+      this._resetPanelWidth = applyPanelWidth(this.domElement, panelCssWidth(resolved.definition.layout));
     }
   }
 
@@ -111,11 +126,6 @@ export default class FormDesignerRuntimeFormCustomizer extends BaseFormCustomize
       email: ctx.user.email,
       loginName: ctx.user.loginName
     };
-  }
-
-  private async save(values: FieldValues): Promise<void> {
-    await this._sp.saveItem(this.context.list.guid.toString(), this.context.itemId, this._fields, values);
-    this.formSaved();
   }
 
   /** Bleibt im selben Formular – funktioniert damit auch im Listen-Panel. */

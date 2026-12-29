@@ -43,6 +43,7 @@ import { TranslationsEditor } from './TranslationsEditor';
 import { LinkBuilder } from './LinkBuilder';
 import { readUrlParams } from '../../../common/urlPrefill';
 import { ContentLanguage } from '../../../common/model';
+import { VariantBar } from './VariantBar';
 import { getLanguage } from '../../../common/i18n';
 import * as ds from './designerState';
 import styles from './FormDesigner.module.scss';
@@ -104,7 +105,10 @@ const FormDesigner: React.FC<IFormDesignerProps> = ({ sp, currentUser }) => {
   const [contentTypes, setContentTypes] = React.useState<IContentTypeInfo[]>([]);
   const [ctId, setCtId] = React.useState<string>('');
   const [fields, setFields] = React.useState<ISpField[]>([]);
-  const [definition, setDefinition] = React.useState<IFormDefinition | undefined>(undefined);
+  /** Gesamte Definition: Standardformular inkl. weiterer Formulare. */
+  const [root, setRoot] = React.useState<IFormDefinition | undefined>(undefined);
+  /** ID des bearbeiteten weiteren Formulars; leer = Standardformular. */
+  const [variantId, setVariantId] = React.useState<string>('');
   const [view, setView] = React.useState<View>('design');
   const [formMode, setFormMode] = React.useState<FormMode>('new');
   const [selection, setSelection] = React.useState<ds.Selection>(undefined);
@@ -121,6 +125,10 @@ const FormDesigner: React.FC<IFormDesignerProps> = ({ sp, currentUser }) => {
   const [previewLanguage, setPreviewLanguage] = React.useState<ContentLanguage>(getLanguage());
   const [drag, setDrag] = React.useState<{ id: string; type: string; label: string } | undefined>(undefined);
   const [overId, setOverId] = React.useState<string | undefined>(undefined);
+
+  const variant = root ? (root.variants || []).filter((v) => v.id === variantId)[0] : undefined;
+  /** Das Formular, das gerade gestaltet wird. */
+  const definition = variant ? variant.definition : root;
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -147,7 +155,8 @@ const FormDesigner: React.FC<IFormDesignerProps> = ({ sp, currentUser }) => {
     if (!listId) {
       return;
     }
-    setDefinition(undefined);
+    setRoot(undefined);
+    setVariantId('');
     setContentTypes([]);
     setCtId('');
     sp.getContentTypes(listId)
@@ -177,7 +186,8 @@ const FormDesigner: React.FC<IFormDesignerProps> = ({ sp, currentUser }) => {
       const usable = loadedFields.filter((f) => f.kind !== 'unsupported');
       const normalized = def ? normalizeDefinition(def) : createDefinition(usable.map((f) => f.internalName));
       setFields(loadedFields);
-      setDefinition(normalized);
+      setRoot(normalized);
+      setVariantId('');
       setActiveTab(normalized.tabs[0] ? normalized.tabs[0].id : '');
       setSelection(undefined);
       setDirty(false);
@@ -196,7 +206,11 @@ const FormDesigner: React.FC<IFormDesignerProps> = ({ sp, currentUser }) => {
   }, [ctId]);
 
   const update = (def: IFormDefinition, change: ds.SelectionChange = 'keep'): void => {
-    setDefinition(def);
+    if (variant && root) {
+      setRoot({ ...root, variants: (root.variants || []).map((v) => (v.id === variant.id ? { ...v, definition: def } : v)) });
+    } else {
+      setRoot(def);
+    }
     setDirty(true);
     if (change === 'clear') {
       setSelection(undefined);
@@ -205,12 +219,25 @@ const FormDesigner: React.FC<IFormDesignerProps> = ({ sp, currentUser }) => {
     }
   };
 
+  /** Wechselt zwischen Standardformular und weiteren Formularen. */
+  const switchForm = (id: string, next: IFormDefinition): void => {
+    const target = (next.variants || []).filter((v) => v.id === id)[0];
+    const def = target ? target.definition : next;
+    setVariantId(target ? id : '');
+    setSelection(undefined);
+    setActiveTab(def.tabs[0] ? def.tabs[0].id : '');
+    setPreviewKey((k) => k + 1);
+    if (target && target.modes.length && target.modes.indexOf(formMode) < 0) {
+      setFormMode(target.modes[0]);
+    }
+  };
+
   const saveDraft = async (): Promise<void> => {
-    if (!definition) {
+    if (!root) {
       return;
     }
     try {
-      await sp.saveDefinition(listId, ctId, definition, 'draft');
+      await sp.saveDefinition(listId, ctId, root, 'draft');
       setDirty(false);
       setStatus({ kind: MessageBarType.success, text: t('Entwurf gespeichert. Erst «Bereitstellen» macht die Änderungen in der Liste sichtbar.') });
     } catch (e) {
@@ -366,6 +393,22 @@ const FormDesigner: React.FC<IFormDesignerProps> = ({ sp, currentUser }) => {
         </MessageBar>
       )}
 
+      {root && !loading && (
+        <VariantBar
+          sp={sp}
+          root={root}
+          variantId={variant ? variant.id : ''}
+          onSwitch={(id) => switchForm(id, root)}
+          onChange={(next, id) => {
+            setRoot(next);
+            setDirty(true);
+            if (id !== undefined) {
+              switchForm(id, next);
+            }
+          }}
+        />
+      )}
+
       {definition && (
         <Pivot selectedKey={view} onLinkClick={(item) => item && (item.props.itemKey === 'preview' ? openPreview() : setView(item.props.itemKey as View))} styles={{ root: { padding: '0 16px', background: '#fff' } }}>
           <PivotItem itemKey="design" headerText={t('Entwurf')} itemIcon="Design" />
@@ -422,6 +465,8 @@ const FormDesigner: React.FC<IFormDesignerProps> = ({ sp, currentUser }) => {
             fields={fields.filter((f) => f.kind !== 'unsupported')}
             onChange={(script) => update({ ...definition, script })}
             onTest={openPreview}
+            sources={definition.scriptSources || []}
+            onSourcesChange={(scriptSources) => update({ ...definition, scriptSources })}
           />
         )}
 
@@ -454,7 +499,7 @@ const FormDesigner: React.FC<IFormDesignerProps> = ({ sp, currentUser }) => {
               />
             </div>
             <FormHost
-              key={`${previewKey}-${formMode}-${previewLanguage}`}
+              key={`${variantId}-${previewKey}-${formMode}-${previewLanguage}`}
               contentLanguage={previewLanguage}
               urlParams={readUrlParams(`?${previewQuery.replace(/^\?/, '')}`)}
               definition={definition}
@@ -464,7 +509,7 @@ const FormDesigner: React.FC<IFormDesignerProps> = ({ sp, currentUser }) => {
               currentUser={currentUser}
               sp={sp}
               preview
-              onSubmit={async () => undefined}
+              onSubmit={async () => Number(previewItemId) || 0}
               onCancel={() => setPreviewKey((k) => k + 1)}
               onRequestEdit={() => setFormMode('edit')}
             />
@@ -479,18 +524,19 @@ const FormDesigner: React.FC<IFormDesignerProps> = ({ sp, currentUser }) => {
           listUrl={list.url}
           contentTypeId={ct.id}
           definition={definition}
+          formKey={variant ? variant.key : undefined}
           fieldsByName={fieldsByName}
           onDismiss={() => setLinkBuilderOpen(false)}
         />
       )}
 
-      {deployOpen && definition && ct && list && (
+      {deployOpen && root && ct && list && (
         <DeployDialog
           sp={sp}
           listId={listId}
           listTitle={list.title}
           contentType={ct}
-          definition={definition}
+          definition={root}
           onDismiss={() => setDeployOpen(false)}
           onChanged={() => {
             setDirty(false);

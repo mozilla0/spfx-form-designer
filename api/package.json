@@ -1,0 +1,20 @@
+{
+  "name": "form-designer-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Erstellt Listeneinträge in freigegebenen SharePoint-Listen mit Managed Identity",
+  "main": "src/functions/*.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "func start",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@azure/functions": "4.17.1",
+    "@azure/identity": "4.14.1",
+    "jose": "6.3.1"
+  }
+}

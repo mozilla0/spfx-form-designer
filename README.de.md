@@ -33,6 +33,8 @@ Alle drei liegen im selben Paket (`form-designer.sppkg`), damit sie immer dassel
 - Vorbelegung über URL-Parameter, mit Link-Generator
 - Darstellung je Formulartyp: Panel, Dialog oder ganze Seite, mit einstellbarer Breite
 - Mehrsprachig: Oberfläche auf Deutsch und Englisch, Formularinhalte übersetzbar
+- Mehrere Formulare pro Inhaltstyp, Auswahl per URL-Parameter oder Zielgruppe
+- Externe Skript-Quellen nur aus dem eigenen Tenant oder aus den freigegebenen Skriptquellen
 - Bereitstellung mit Sicherung der bisherigen Konfiguration und «Zurücksetzen»
 
 ### Unterstützte Spaltentypen
@@ -170,6 +172,24 @@ https://contoso.sharepoint.com/sites/service/_layouts/15/SPListForm.aspx?PageTyp
 
 Sinnvoll, wenn die Panel-Erweiterung nicht auf der Liste registriert ist oder das Formular in einem eigenen Tab aufgehen soll. Listen- und Inhaltstyp-ID setzt «Link erzeugen» ein (Option «Über die Listenansicht öffnen» abwählen).
 
+## Mehrere Formulare pro Liste
+
+Über «Weiteres Formular» entsteht neben dem Standardformular ein weiteres, unabhängig gestaltbares Formular (Startpunkt ist eine Kopie des aktuellen). Jedes hat einen Schlüssel, die Formulartypen, für die es gilt, und optional eine Zielgruppe. So wird das Formular gewählt:
+
+1. Parameter `fdForm=<Schlüssel>` in der URL, sofern Formulartyp und Zielgruppe passen
+2. sonst das oberste Formular, dessen Zielgruppe die angemeldete Person enthält
+3. sonst das Standardformular
+
+```
+…/Lists/Auftraege?fdOpen=new&fdForm=stoerung&fd_Prioritaet=Hoch
+```
+
+- «Link erzeugen» setzt `fdForm` für das gerade bearbeitete Formular ein. Ohne Zielgruppe öffnet sich ein Formular nur über einen solchen Link.
+- SharePoint-Gruppen: Es zählt die direkte Mitgliedschaft. Ist eine Entra-ID-Gruppe in einer SharePoint-Gruppe verschachtelt, die Entra-ID-Gruppe direkt als Zielgruppe wählen.
+- Sicherheits- und Microsoft-365-Gruppen werden über Microsoft Graph geprüft (inkl. Verschachtelung). Dafür muss `User.Read` im SharePoint Admin Center unter «API-Zugriff» genehmigt sein. Lässt sich die Mitgliedschaft nicht prüfen, erscheint das Standardformular.
+- Das Element merkt sich nicht, mit welchem Formular es erfasst wurde.
+- Ausgeblendete Felder sind kein Zugriffsschutz: Die Werte bleiben in Listenansichten und über die API lesbar.
+
 ## Kopfbereich
 
 Unter «Titel und Tabs» › «Kopfbereich»: Stil (schlicht, mit Akzentlinie, farbiges Band), Untertitel mit Platzhaltern, Fluent-UI-Icon, Logo oder Bild (URL oder Upload nach «Websiteobjekte/FormDesigner/Bilder»), Position des Bilds und Akzentfarbe. Beim farbigen Band wird die Schriftfarbe automatisch nach Kontrast gewählt.
@@ -249,9 +269,23 @@ form.onBeforeSave(async () => {
 | `form.type` · `form.title` | Formulartyp und Titel |
 | `form.urlParams` | Alle Query-Parameter der Formular-URL |
 | `form.date` | `today`, `addDays`, `addWorkdays`, `endOfMonth`, `format`, `iso` |
+| `form.onAfterSave(fn)` | Nach dem Speichern, erhält die Element-ID; bei einem Fehler bleibt das Formular mit Meldung offen |
+| `form.elevated.createItem(ziel, felder)` | Eintrag in einer Liste ohne eigene Rechte erstellen; braucht die [Azure Function](api/README.de.md) |
+| `form.libs.<Name>` | Bibliothek aus den Skript-Quellen |
 | `form.currentUser` · `form.sp.get(pfad)` / `.post(pfad, body)` | Benutzer und REST-Zugriff auf die Website |
 
 Das Skript läuft mit den Rechten der angemeldeten Person. Den Designer daher nur auf einer Seite platzieren, die Website-Besitzern vorbehalten ist.
+
+### Skript-Quellen
+
+Externe `.js`-Dateien werden in der Ansicht «JavaScript» unter «Skript-Quellen» eingetragen und vor dem Formular-Skript geladen. Mit einem globalen Namen (UMD-Bibliotheken) steht die Bibliothek als `form.libs.<Name>` bereit. Erlaubt sind nur:
+
+- `.js`-Dateien aus der eigenen Tenant-Domain, z. B. `/sites/service/SiteAssets/lib.js`
+- Quellen, die im SharePoint Admin Center unter «Erweitert › Skriptquellen» freigegeben sind
+
+Die freigegebenen Quellen liest der Form Designer aus der Content Security Policy der SharePoint-Seite; sie enthält auch Standardquellen von Microsoft. Ist sie nicht lesbar, werden alle Quellen ausserhalb des Tenants abgelehnt. Geprüft wird im Designer, beim Bereitstellen und bei jedem Öffnen des Formulars. Wird eine Quelle abgelehnt, läuft das Formular-Skript nicht und das Formular zeigt eine Meldung.
+
+Formular-Skript und Formeln dürfen selbst keinen Code nachladen (`import()`, `eval`, `new Function`, `<script>` usw.). Diese Prüfung ist eine Leitplanke und keine Sandbox: Wer die Definition in «Websiteobjekte/FormDesigner» bearbeiten darf, kann Code hinterlegen, der mit den Rechten der Benutzer läuft. Schreibrechte auf diesen Ordner daher auf Website-Besitzer beschränken.
 
 ## Entwicklung
 

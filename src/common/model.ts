@@ -4,6 +4,8 @@
  * und von der Runtime (Form Customizer) gelesen.
  */
 
+import { IScriptSource } from './scriptPolicy';
+
 export type FormMode = 'new' | 'edit' | 'display';
 export type FieldWidth = 'half' | 'full';
 export type PatternKind = 'none' | 'email' | 'phoneCH' | 'plzCH' | 'custom';
@@ -118,6 +120,30 @@ export interface IFormDefinition {
   sections: ISection[];
   fields: Record<string, IFieldSettings>;
   script: string;
+  /** Externe Skript-Dateien, die vor dem Formular-Skript geladen werden. */
+  scriptSources?: IScriptSource[];
+  /** Weitere Formulare desselben Inhaltstyps; nur in der obersten Definition. */
+  variants?: IFormVariant[];
+}
+
+export interface IAudienceGroup {
+  type: 'sharepoint' | 'entra';
+  /** ID der SharePoint-Gruppe bzw. Objekt-ID der Entra-ID-Gruppe. */
+  id: string;
+  title: string;
+}
+
+/** Weiteres Formular mit eigenem Aufbau, gewählt per Parameter fdForm oder Zielgruppe. */
+export interface IFormVariant {
+  id: string;
+  /** Wert des URL-Parameters fdForm. */
+  key: string;
+  name: string;
+  /** Formulartypen, für die dieses Formular gilt. */
+  modes: FormMode[];
+  /** Leer = keine automatische Auswahl, nur per fdForm erreichbar. */
+  audience: IAudienceGroup[];
+  definition: IFormDefinition;
 }
 
 /** Eigenschaften, die im Inhaltstyp (…FormClientSideComponentProperties) hinterlegt werden. */
@@ -179,6 +205,14 @@ export function createDefinition(fieldNames: string[]): IFormDefinition {
 
 /** Ergänzt fehlende Einstellungen, z. B. nach dem Hinzufügen neuer Spalten. */
 export function normalizeDefinition(def: IFormDefinition): IFormDefinition {
+  const normalized = normalizeForm(def);
+  return {
+    ...normalized,
+    variants: (def.variants || []).map((v) => ({ ...v, modes: v.modes || ['new'], audience: v.audience || [], definition: normalizeForm(v.definition) }))
+  };
+}
+
+function normalizeForm(def: IFormDefinition): IFormDefinition {
   const fields: Record<string, IFieldSettings> = {};
   Object.keys(def.fields || {}).forEach((name) => {
     const base = createFieldSettings();
@@ -205,6 +239,7 @@ export function normalizeDefinition(def: IFormDefinition): IFormDefinition {
     sections: def.sections || [],
     fields,
     script: def.script || '',
+    scriptSources: def.scriptSources || [],
     layout: { panelSize: 'default', ...(def.layout || {}) },
     header: { imagePosition: 'left', style: 'plain', ...(def.header || {}) },
     baseLanguage: def.baseLanguage || 'de',

@@ -8,6 +8,8 @@ import { SpService } from '../spService';
 import { FieldValues, ICurrentUser, ISpField } from '../spTypes';
 import { FormHost } from './FormHost';
 import { t } from '../i18n';
+import { ElevatedCreate } from '../elevated';
+import { MembershipCheck, resolveForm } from '../variants';
 
 /** Formularkonfiguration eines Inhaltstyps der Liste. */
 export interface IListFormConfig {
@@ -26,6 +28,8 @@ export interface IFormOverlayProps {
   onClose: (saved: boolean) => void;
   /** Query-Parameter für Vorbelegung und form.urlParams. */
   urlParams?: Record<string, string>;
+  isMember: MembershipCheck;
+  createElevated?: ElevatedCreate;
 }
 
 interface ILoaded {
@@ -87,6 +91,8 @@ export const FormOverlay: React.FC<IFormOverlayProps> = (p) => {
     };
   }, []);
 
+  const resolved = loaded ? resolveForm(loaded.config.definition, mode, p.urlParams, p.isMember) : undefined;
+
   const body = (
     <div style={{ minHeight: 200 }}>
       {!loaded && !error && <Spinner size={SpinnerSize.large} label={t('Formular wird geladen …')} styles={{ root: { padding: 40 } }} />}
@@ -96,19 +102,19 @@ export const FormOverlay: React.FC<IFormOverlayProps> = (p) => {
           <DefaultButton text={t('Als ganze Seite öffnen')} onClick={() => fallbackToPage(p.request.url)} styles={{ root: { alignSelf: 'flex-start' } }} />
         </Stack>
       )}
-      {loaded && (
+      {loaded && resolved && (
         <FormHost
           key={mode}
-          definition={loaded.config.definition}
+          definition={resolved.definition}
+          notice={resolved.notice}
           fields={loaded.fields}
           mode={mode}
           initialValues={loaded.values}
           currentUser={p.currentUser}
           sp={p.sp}
-          onSubmit={async (values) => {
-            await p.sp.saveItem(p.listId, mode === 'new' ? undefined : p.request.itemId, loaded.fields, values);
-            p.onClose(true);
-          }}
+          onSubmit={(values) => p.sp.saveItem(p.listId, mode === 'new' ? undefined : p.request.itemId, loaded.fields, values)}
+          onSaved={() => p.onClose(true)}
+          createElevated={p.createElevated}
           onCancel={() => p.onClose(false)}
           onRequestEdit={p.request.itemId ? () => setMode('edit') : undefined}
           urlParams={p.urlParams}

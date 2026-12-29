@@ -11,6 +11,8 @@ import { FormHeader } from './FormHeader';
 import { getLanguage, t } from '../i18n';
 import { localizeDefinition } from '../translate';
 import { ContentLanguage } from '../model';
+import { ElevatedCreate } from '../elevated';
+import { loadScriptSources } from '../scriptLoader';
 import { prefillParams, resolvePrefill } from '../urlPrefill';
 
 export interface IFormHostProps {
@@ -22,13 +24,19 @@ export interface IFormHostProps {
   sp?: SpService;
   /** Vorschau im Designer: Hinweis anzeigen, nichts speichern. */
   preview?: boolean;
-  onSubmit: (values: FieldValues) => Promise<void>;
+  /** Speichert und liefert die ID des Elements. */
+  onSubmit: (values: FieldValues) => Promise<number>;
+  /** Nach dem Speichern und allen Folgeaktionen, z. B. Formular schliessen. */
+  onSaved?: () => void;
+  createElevated?: ElevatedCreate;
   onCancel: () => void;
   onRequestEdit?: () => void;
   /** Sprache der Formularinhalte; Standard: Sprache der Seite. */
   contentLanguage?: ContentLanguage;
   /** Query-Parameter für die Vorbelegung (fd_<Feld>=Wert) und form.urlParams. */
   urlParams?: Record<string, string>;
+  /** Hinweis über dem Formular, z. B. wenn das angeforderte Formular nicht verfügbar ist. */
+  notice?: string;
 }
 
 interface IFormHostState {
@@ -64,6 +72,10 @@ export class FormHost extends React.Component<IFormHostProps, IFormHostState> {
   private errors: Record<string, string> = {};
   private messages: IMessage[] = [];
   private scriptErrors: string[] = [];
+  /** Erst nach Vorbelegung und Formular-Skript darf gespeichert werden. */
+  private initialized: boolean = false;
+  /** Gespeichert, aber eine Folgeaktion ist fehlgeschlagen: kein zweites Speichern zulassen. */
+  private savedWithError: boolean = false;
   private titleOverride: string | undefined;
   private readonly fieldsByName: Record<string, ISpField> = {};
   private readonly host: FormScriptHost;
@@ -79,19 +91,27 @@ export class FormHost extends React.Component<IFormHostProps, IFormHostState> {
     if (props.mode === 'new') {
       this.applyDefaults();
     }
+    if (props.notice) {
+      this.messages.push({ kind: 'warning', text: props.notice });
+    }
     this.host = new FormScriptHost(this.createBridge());
     const firstTab = this.def.tabs[0];
     this.state = { activeTab: firstTab ? firstTab.id : '', saving: false, revision: 0 };
   }
 
   public componentDidMount(): void {
-    this.init().catch((e: Error) => {
-      this.scriptErrors.push(e.message);
-      this.refresh();
-    });
+    this.init()
+      .catch((e: Error) => {
+        this.scriptErrors.push(e.message);
+      })
+      .then(() => {
+        this.initialized = true;
+        this.refresh();
+      })
+      .catch(() => undefined);
   }
 
-  /** Reihenfolge: Standardwerte (Konstruktor) → URL-Parameter → Formular-Skript. */
+  /** Reihenfolge: Standardwerte (Konstruktor) → URL-Parameter → Skript-Quellen → Formular-Skript. */
   private async init(): Promise<void> {
     const setting = this.def.urlPrefill || 'new';
     const mode = this.props.mode;
@@ -104,9 +124,14 @@ export class FormHost extends React.Component<IFormHostProps, IFormHostState> {
       });
       r.errors.forEach((e) => this.messages.push({ kind: 'warning', text: t('URL-Parameter: {0}', e) }));
     }
-    this.host.run(this.def.script);
+    let libs: Record<string, unknown>;
+    try {
+      libs = await loadScriptSources(this.def.scriptSources);
+    } catch (e) {
+      throw new Error(t('{0} Das Formular-Skript wurde nicht ausgeführt.', (e as Error).message));
+    }
+    this.host.run(this.def.script, libs);
     this.host.fireReady();
-    this.refresh();
   }
 
   public render(): React.ReactElement<IFormHostProps> {
@@ -156,8 +181,8 @@ export class FormHost extends React.Component<IFormHostProps, IFormHostState> {
             </>
           ) : (
             <>
-              <PrimaryButton text={t('Speichern')} disabled={this.state.saving} onClick={() => this.submit().catch(() => undefined)} />
-              <DefaultButton text={t('Abbrechen')} disabled={this.state.saving} onClick={this.props.onCancel} />
+              <PrimaryButton text={t('Speichern')} disabled={this.state.saving || !this.initialized || this.savedWithError} onClick={() => this.submit().catch(() => undefined)} />
+              <DefaultButton text={this.savedWithError ? t('Schliessen') : t('Abbrechen')} disabled={this.state.saving} onClick={this.savedWithError && this.props.onSaved ? this.props.onSaved : this.props.onCancel} />
             </>
           )}
         </Stack>
@@ -373,9 +398,26 @@ export class FormHost extends React.Component<IFormHostProps, IFormHostState> {
 
     this.setState({ saving: true });
     try {
-      await this.props.onSubmit({ ...this.values });
+      // Leere Felder des Formulars ausdrücklich mitgeben; fehlende Felder behalten beim Erstellen den Spaltenstandard.
+      const values: FieldValues = { ...this.values };
+      definition.sections.forEach((s) =>
+        s.fields.forEach((name) => {
+          if (values[name] === undefined) {
+            values[name] = null;
+          }
+        })
+      );
+      const itemId = await this.props.onSubmit(values);
+      const failed = await this.host.runAfterSave(itemId);
+      if (failed) {
+        this.savedWithError = !this.props.preview;
+        this.messages.push({ kind: 'error', text: t('Das Element ist gespeichert, aber eine Folgeaktion ist fehlgeschlagen: {0}', failed) });
+        return;
+      }
       if (this.props.preview) {
         this.messages.push({ kind: 'success', text: t('Gespeichert (Vorschau – es wurde nichts geschrieben).') });
+      } else if (this.props.onSaved) {
+        this.props.onSaved();
       }
     } catch (e) {
       this.messages.push({ kind: 'error', text: t('Speichern fehlgeschlagen: {0}', (e as Error).message) });
@@ -393,6 +435,13 @@ export class FormHost extends React.Component<IFormHostProps, IFormHostState> {
       currentUser: this.props.currentUser,
       urlParams: this.props.urlParams || {},
       sp: this.props.sp,
+      createElevated: this.props.preview
+        ? async (target, fields) => {
+            this.messages.push({ kind: 'info', text: t('Vorschau: In «{0}» würde ein Eintrag erstellt mit {1}', target, JSON.stringify(fields)) });
+            this.refresh();
+            return { id: '0' };
+          }
+        : this.props.createElevated,
       hasField: (name) => !!this.fieldsByName[name],
       fieldKind: (name) => (this.fieldsByName[name] ? this.fieldsByName[name].kind : undefined),
       getValue: (name) => this.values[name],

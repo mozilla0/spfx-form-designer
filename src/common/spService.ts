@@ -1,6 +1,6 @@
 import { SPHttpClient, SPHttpClientResponse } from '@microsoft/sp-http';
 import { DEFINITION_FOLDER } from './constants';
-import { IFormBackup, IFormDefinition } from './model';
+import { IAudienceGroup, IFormBackup, IFormDefinition } from './model';
 import {
   FieldKind,
   FieldValue,
@@ -244,6 +244,10 @@ export class SpService {
       if (onlyFields && onlyFields.indexOf(f.internalName) < 0) {
         return;
       }
+      if (!itemId && !(f.internalName in values)) {
+        // Nicht im Formular enthalten: Standardwert der Spalte gelten lassen.
+        return;
+      }
       const v = values[f.internalName];
       if (VALIDATE_KINDS.indexOf(f.kind) >= 0) {
         formValues.push({ FieldName: f.internalName, FieldValue: this.toFormValue(f, v) });
@@ -347,6 +351,44 @@ export class SpService {
       email: (e.EntityData && e.EntityData.Email) || '',
       loginName: e.Key
     })) as IUserValue[];
+  }
+
+  // ---------- Zielgruppen ----------
+
+  /** IDs der SharePoint-Gruppen, in denen die angemeldete Person direkt Mitglied ist. */
+  public async getCurrentUserGroupIds(): Promise<string[]> {
+    const r = await this.get('/_api/web/currentuser/groups?$select=Id');
+    return (r.value as any[]).map((g) => String(g.Id));
+  }
+
+  /** Sucht SharePoint-Gruppen der Website sowie Sicherheits- und Microsoft-365-Gruppen. */
+  public async searchGroups(query: string): Promise<IAudienceGroup[]> {
+    const wanted = query.trim().toLowerCase();
+    const [site, picker] = await Promise.all([
+      this.get('/_api/web/sitegroups?$select=Id,Title'),
+      this.post('/_api/SP.UI.ApplicationPages.ClientPeoplePickerWebServiceInterface.clientPeoplePickerSearchUser', {
+        queryParams: {
+          QueryString: query,
+          MaximumEntitySuggestions: 15,
+          AllowEmailAddresses: false,
+          AllowMultipleEntities: false,
+          PrincipalSource: 15,
+          PrincipalType: 4
+        }
+      })
+    ]);
+    const groups: IAudienceGroup[] = (site.value as any[])
+      .filter((g) => String(g.Title).toLowerCase().indexOf(wanted) >= 0)
+      .map((g) => ({ type: 'sharepoint' as const, id: String(g.Id), title: g.Title }));
+    const raw = typeof picker.value === 'string' ? JSON.parse(picker.value) : [];
+    (raw as any[]).forEach((e) => {
+      // Claims enden auf die Objekt-ID der Gruppe; Besitzer-Claims (…_o) und Rollen fallen weg.
+      const m = /\|([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.exec(String(e.Key || ''));
+      if (m) {
+        groups.push({ type: 'entra', id: m[1].toLowerCase(), title: e.DisplayText });
+      }
+    });
+    return groups;
   }
 
   /** Stellt sicher, dass der Benutzer in der Website existiert, und liefert seine ID. */

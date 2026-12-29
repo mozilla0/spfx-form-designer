@@ -11,6 +11,8 @@ export interface ILinkBuilderProps {
   listUrl: string;
   contentTypeId: string;
   definition: IFormDefinition;
+  /** Schlüssel des bearbeiteten Formulars; leer = Standardformular. */
+  formKey?: string;
   fieldsByName: Record<string, ISpField>;
   onDismiss: () => void;
 }
@@ -54,7 +56,7 @@ export const LinkBuilder: React.FC<ILinkBuilderProps> = (p) => {
       }
     })
   );
-  const link = buildFormLink({ webUrl: p.webUrl, listId: p.listId, listUrl: p.listUrl, contentTypeId: p.contentTypeId, values, viaListPanel: viaPanel });
+  const link = buildFormLink({ webUrl: p.webUrl, listId: p.listId, listUrl: p.listUrl, contentTypeId: p.contentTypeId, values, viaListPanel: viaPanel, formKey: p.formKey });
 
   return (
     <Dialog

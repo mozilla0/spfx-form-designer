@@ -3,6 +3,9 @@ import { Checkbox, DefaultButton, Dialog, DialogFooter, DialogType, Icon, Messag
 import { PANEL_COMPONENT_ID, RUNTIME_COMPONENT_ID } from '../../../common/constants';
 import { displayModeOf, IFormBackup, IFormDefinition, IRuntimeProperties } from '../../../common/model';
 import { checkScriptSyntax } from '../../../common/scriptEngine';
+import { findForbiddenCode } from '../../../common/scriptPolicy';
+import { verifyScriptSources } from '../../../common/scriptLoader';
+import { validateVariants } from '../../../common/variants';
 import { ContentTypeFormUpdate, IContentTypeInfo, SpService } from '../../../common/spService';
 import { t } from '../../../common/i18n';
 
@@ -46,11 +49,13 @@ export const DeployDialog: React.FC<IDeployDialogProps> = (p) => {
   const foreign = isForeign(ct.NewFormClientSideComponentId) || isForeign(ct.EditFormClientSideComponentId) || isForeign(ct.DisplayFormClientSideComponentId);
   const ours = sameId(ct.NewFormClientSideComponentId, RUNTIME_COMPONENT_ID) || sameId(ct.EditFormClientSideComponentId, RUNTIME_COMPONENT_ID) || sameId(ct.DisplayFormClientSideComponentId, RUNTIME_COMPONENT_ID);
   const noneSelected = !forms.new && !forms.edit && !forms.display;
-  const usesOverlay = (['new', 'edit', 'display'] as const).some((m) => displayModeOf(p.definition.layout, m) !== 'page');
+  const variants = p.definition.variants || [];
+  const allForms = [p.definition].concat(variants.map((v) => v.definition));
+  const usesOverlay = allForms.some((d) => (['new', 'edit', 'display'] as const).some((m) => displayModeOf(d.layout, m) !== 'page'));
   const canStart = phase === 'idle' && !noneSelected && (!foreign || replaceForeign);
 
   const run = async (): Promise<void> => {
-    const labels = [t('Formular-Skript prüfen'), t('Bisherige Formularkonfiguration sichern'), t('Formulardefinition veröffentlichen'), t('Runtime mit dem Inhaltstyp verknüpfen'), usesOverlay ? t('Panel-Erweiterung auf der Liste registrieren') : t('Panel-Erweiterung von der Liste entfernen')];
+    const labels = [t('Formulare, Skripte und Skript-Quellen prüfen'), t('Bisherige Formularkonfiguration sichern'), t('Formulardefinition veröffentlichen'), t('Runtime mit dem Inhaltstyp verknüpfen'), usesOverlay ? t('Panel-Erweiterung auf der Liste registrieren') : t('Panel-Erweiterung von der Liste entfernen')];
     let current: IStep[] = labels.map((label) => ({ label, state: 'pending' as StepState }));
     const mark = (i: number, state: StepState): void => {
       current = current.map((s, idx) => (idx === i ? { ...s, state } : s));
@@ -62,9 +67,21 @@ export const DeployDialog: React.FC<IDeployDialogProps> = (p) => {
     let i = 0;
     try {
       mark(i, 'running');
-      const syntax = checkScriptSyntax(p.definition.script);
-      if (syntax) {
-        throw new Error(t('Das Formular-Skript enthält einen Syntaxfehler: {0}', syntax));
+      const variantError = validateVariants(variants);
+      if (variantError) {
+        throw new Error(variantError);
+      }
+      for (const d of allForms) {
+        const syntax = checkScriptSyntax(d.script);
+        if (syntax) {
+          throw new Error(t('Das Formular-Skript enthält einen Syntaxfehler: {0}', syntax));
+        }
+        const formulas = Object.keys(d.fields).map((n) => (d.fields[n].defaultValue.mode === 'formula' ? d.fields[n].defaultValue.formula || '' : ''));
+        const forbidden = [d.script].concat(formulas).map(findForbiddenCode).filter(Boolean)[0];
+        if (forbidden) {
+          throw new Error(t('Nachladen von Code ist in Skripten und Formeln nicht erlaubt: {0}', forbidden));
+        }
+        await verifyScriptSources(d.scriptSources || []);
       }
       mark(i++, 'done');
 

@@ -32,6 +32,8 @@ All three ship in the same package (`form-designer.sppkg`) so they always share 
 - Prefill via URL parameters, with link generator
 - Display mode per form type: panel, dialog or full page, with configurable width
 - Multilingual: user interface in German and English, translatable form content
+- Several forms per content type, chosen by URL parameter or audience
+- External script sources only from your own tenant or the approved script sources
 - Deployment with backup of the previous configuration and "Reset"
 
 ### Supported column types
@@ -169,6 +171,24 @@ https://contoso.sharepoint.com/sites/service/_layouts/15/SPListForm.aspx?PageTyp
 
 Useful if the panel extension is not registered on the list or the form should open in its own tab. "Create link" fills in the list and content type IDs (clear the option "Open via the list view").
 
+## Several forms per list
+
+"Additional form" creates another independently designed form next to the default one, starting as a copy of the current form. Each has a key, the form types it applies to and an optional audience. The form is chosen in this order:
+
+1. `fdForm=<key>` in the URL, if form type and audience match
+2. otherwise the topmost form whose audience includes the signed-in user
+3. otherwise the default form
+
+```
+…/Lists/Orders?fdOpen=new&fdForm=incident&fd_Priority=High
+```
+
+- "Create link" adds `fdForm` for the form being edited. Without an audience, a form only opens through such a link.
+- SharePoint groups: direct membership counts. If an Entra ID group is nested in a SharePoint group, select the Entra ID group itself as the audience.
+- Security and Microsoft 365 groups are checked through Microsoft Graph (including nesting). This requires `User.Read` to be approved under "API access" in the SharePoint admin center. If membership cannot be checked, the default form is shown.
+- Items do not remember which form they were created with.
+- Hidden fields are not access protection: values remain readable in list views and through the API.
+
 ## Header
 
 Under "Title and tabs" › "Header": style (plain, accent line, coloured band), subtitle with placeholders, Fluent UI icon, logo or image (URL or upload to "Site Assets/FormDesigner/Bilder" (folder name is fixed)), image position and accent colour. On the coloured band the text colour is chosen automatically for contrast.
@@ -248,9 +268,23 @@ form.onBeforeSave(async () => {
 | `form.type` · `form.title` | Form type and title |
 | `form.urlParams` | All query parameters of the form URL |
 | `form.date` | `today`, `addDays`, `addWorkdays`, `endOfMonth`, `format`, `iso` |
+| `form.onAfterSave(fn)` | After saving, receives the item ID; on error the form stays open with a message |
+| `form.elevated.createItem(target, fields)` | Create an entry in a list without own permissions; requires the [Azure Function](api/README.md) |
+| `form.libs.<Name>` | Library from the script sources |
 | `form.currentUser` · `form.sp.get(path)` / `.post(path, body)` | Current user and REST access to the site |
 
 The script runs with the permissions of the signed-in user. Place the designer only on a page restricted to site owners.
+
+### Script sources
+
+Add external `.js` files in the "JavaScript" view under "Script sources"; they load before the form script. With a global name (UMD libraries) the library is available as `form.libs.<Name>`. Only these are allowed:
+
+- `.js` files from your own tenant domain, e.g. `/sites/service/SiteAssets/lib.js`
+- sources approved in the SharePoint admin center under "Advanced › Script sources"
+
+Form Designer reads the approved sources from the SharePoint page's Content Security Policy, which also contains Microsoft default sources. If it cannot be read, all sources outside the tenant are rejected. Sources are checked in the designer, on deployment and every time a form opens. If a source is rejected, the form script does not run and the form shows a message.
+
+Form script and formulas must not load code themselves (`import()`, `eval`, `new Function`, `<script>` etc.). This check is a guardrail, not a sandbox: anyone who can edit the definition in "Site Assets/FormDesigner" can add code that runs with the users' permissions. Restrict write access to that folder to site owners.
 
 ## Development
 

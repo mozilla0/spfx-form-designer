@@ -1,6 +1,8 @@
 import * as React from 'react';
 import { DefaultButton, MessageBar, MessageBarType, PrimaryButton, Stack } from '@fluentui/react';
 import { checkScriptSyntax } from '../../../common/scriptEngine';
+import { findForbiddenCode, IScriptSource } from '../../../common/scriptPolicy';
+import { ScriptSources } from './ScriptSources';
 import { ISpField } from '../../../common/spTypes';
 import styles from './FormDesigner.module.scss';
 import { t } from '../../../common/i18n';
@@ -10,6 +12,8 @@ export interface IScriptEditorProps {
   fields: ISpField[];
   onChange: (script: string) => void;
   onTest: () => void;
+  sources: IScriptSource[];
+  onSourcesChange: (sources: IScriptSource[]) => void;
 }
 
 const SNIPPETS = (): Array<{ label: string; code: string }> => [
@@ -18,6 +22,7 @@ const SNIPPETS = (): Array<{ label: string; code: string }> => [
   { label: t('Feld ein-/ausblenden'), code: "form.field('Title').visible = false;\n" },
   { label: t('Pflichtfeld abhängig setzen'), code: "form.field('Title').required = true;\n" },
   { label: t('Eigene Feldprüfung'), code: "form.field('Title').validate(value => {\n  if (value && value.length < 5) return 'Der Titel ist zu kurz.';\n});\n" },
+  { label: t('Eintrag mit erhöhten Rechten'), code: "form.onAfterSave(async itemId => {\n  await form.elevated.createItem('ziel', { Title: form.field('Title').value });\n});\n" },
   { label: t('Prüfung vor dem Speichern'), code: "form.onBeforeSave(() => {\n  if (!form.field('Title').value) return 'Der Titel fehlt.';\n});\n" },
   { label: t('Datum vorbelegen'), code: "form.onReady(() => {\n  if (form.type === 'new') form.field('Datum').value = form.date.addWorkdays(form.date.today(), 5);\n});\n" },
   { label: t('Titel dynamisch setzen'), code: "form.title = 'Auftrag ' + form.field('Title').value;\n" },
@@ -56,7 +61,14 @@ export const ScriptEditor: React.FC<IScriptEditorProps> = (p) => {
                 text={t('Syntax prüfen')}
                 onClick={() => {
                   const err = checkScriptSyntax(p.script);
-                  setCheck(err ? { ok: false, text: `Syntaxfehler: ${err}` } : { ok: true, text: t('Syntax in Ordnung.') });
+                  const forbidden = findForbiddenCode(p.script);
+                  if (err) {
+                    setCheck({ ok: false, text: t('Syntaxfehler im Formular-Skript: {0}', err) });
+                  } else if (forbidden) {
+                    setCheck({ ok: false, text: t('Nachladen von Code ist in Skripten und Formeln nicht erlaubt: {0}', forbidden) });
+                  } else {
+                    setCheck({ ok: true, text: t('Syntax in Ordnung.') });
+                  }
                 }}
               />
               <PrimaryButton text={t('In Vorschau testen')} onClick={p.onTest} />
@@ -86,6 +98,7 @@ export const ScriptEditor: React.FC<IScriptEditorProps> = (p) => {
             </MessageBar>
           )}
         </div>
+        <ScriptSources sources={p.sources} onChange={p.onSourcesChange} />
       </div>
       <aside className={styles.properties} aria-label={t('Skript-Hilfe')}>
         <div className={styles.panel}>
@@ -118,6 +131,9 @@ export const ScriptEditor: React.FC<IScriptEditorProps> = (p) => {
             <div><code>{t('form.showMessage(text, art)')}</code><div className={styles.hint}>{t("art: 'info', 'warning', 'error', 'success'")}</div></div>
             <div><code>form.type · form.title</code><div className={styles.hint}>{t("Formulartyp ('new', 'edit', 'display') und Titel")}</div></div>
             <div><code>form.date.today() · addDays · addWorkdays · endOfMonth · format</code><div className={styles.hint}>{t('Datumshilfen; ein Date-Objekt kann direkt einem Datumsfeld zugewiesen werden')}</div></div>
+            <div><code>form.onAfterSave(id =&gt; …)</code><div className={styles.hint}>{t('Nach dem Speichern, mit der ID des Elements; async möglich')}</div></div>
+            <div><code>form.elevated.createItem(ziel, felder)</code><div className={styles.hint}>{t('Eintrag in einer Liste ohne eigene Rechte erstellen (Azure Function, freigegebene Ziele)')}</div></div>
+            <div><code>form.libs.Name</code><div className={styles.hint}>{t('Bibliothek aus den Skript-Quellen (globaler Name)')}</div></div>
             <div><code>form.currentUser · form.sp.get(pfad)</code><div className={styles.hint}>{t('Angemeldeter Benutzer und REST-Zugriff auf die Website')}</div></div>
           </div>
         </div>

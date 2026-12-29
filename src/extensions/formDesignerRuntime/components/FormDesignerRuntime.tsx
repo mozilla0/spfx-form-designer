@@ -4,6 +4,7 @@ import { FormMode, IFormDefinition } from '../../../common/model';
 import { FieldValues, ICurrentUser, ISpField } from '../../../common/spTypes';
 import { SpService } from '../../../common/spService';
 import { FormHost } from '../../../common/components/FormHost';
+import { ElevatedCreate } from '../../../common/elevated';
 import { t } from '../../../common/i18n';
 
 export interface IFormDesignerRuntimeProps {
@@ -14,10 +15,13 @@ export interface IFormDesignerRuntimeProps {
   loadError: string;
   currentUser: ICurrentUser;
   sp: SpService;
-  onSubmit: (values: FieldValues) => Promise<void>;
+  onSubmit: (values: FieldValues) => Promise<number>;
+  onSaved: () => void;
+  createElevated: ElevatedCreate;
   onClose: () => void;
   onRequestEdit?: () => void;
   urlParams: Record<string, string>;
+  notice?: string;
 }
 
 const FormDesignerRuntime: React.FC<IFormDesignerRuntimeProps> = (props) => {
@@ -43,9 +47,12 @@ const FormDesignerRuntime: React.FC<IFormDesignerRuntimeProps> = (props) => {
       currentUser={props.currentUser}
       sp={props.sp}
       onSubmit={props.onSubmit}
+      onSaved={props.onSaved}
+      createElevated={props.createElevated}
       onCancel={props.onClose}
       onRequestEdit={props.onRequestEdit}
       urlParams={props.urlParams}
+      notice={props.notice}
     />
   );
 };
