@@ -132,9 +132,9 @@ export const ScriptEditor: React.FC<IScriptEditorProps> = (p) => {
             <div><code>form.type · form.title</code><div className={styles.hint}>{t("Formulartyp ('new', 'edit', 'display') und Titel")}</div></div>
             <div><code>form.date.today() · addDays · addWorkdays · endOfMonth · format</code><div className={styles.hint}>{t('Datumshilfen; ein Date-Objekt kann direkt einem Datumsfeld zugewiesen werden')}</div></div>
             <div><code>form.onAfterSave(id =&gt; …)</code><div className={styles.hint}>{t('Nach dem Speichern, mit der ID des Elements; async möglich')}</div></div>
-            <div><code>form.elevated.createItem(ziel, felder)</code><div className={styles.hint}>{t('Eintrag in einer Liste ohne eigene Rechte erstellen (Azure Function, freigegebene Ziele)')}</div></div>
+            <div><code>form.elevated.createItem(target, fields)</code><div className={styles.hint}>{t('Eintrag in einer Liste ohne eigene Rechte erstellen (Azure Function, freigegebene Ziele)')}</div></div>
             <div><code>form.libs.Name</code><div className={styles.hint}>{t('Bibliothek aus den Skript-Quellen (globaler Name)')}</div></div>
-            <div><code>form.currentUser · form.sp.get(pfad)</code><div className={styles.hint}>{t('Angemeldeter Benutzer und REST-Zugriff auf die Website')}</div></div>
+            <div><code>form.currentUser · form.sp.get(path)</code><div className={styles.hint}>{t('Angemeldeter Benutzer und REST-Zugriff auf die Website')}</div></div>
           </div>
         </div>
       </aside>
