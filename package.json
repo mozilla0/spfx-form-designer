@@ -54,5 +54,5 @@
   },
   "description": "WYSIWYG-Formulardesigner für SharePoint-Listen als SPFx List Form Customizer",
   "author": "Matthias Hummler",
-  "license": "UNLICENSED"
+  "license": "MIT"
 }
