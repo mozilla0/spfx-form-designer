@@ -26,8 +26,10 @@ import {
   PrimaryButton,
   Spinner,
   SpinnerSize,
-  TextField
+  TextField,
+  useTheme
 } from '@fluentui/react';
+import { themeVariables } from '../../../common/theme';
 import { RUNTIME_COMPONENT_ID } from '../../../common/constants';
 import { createDefinition, FormMode, IFormDefinition, IRuntimeProperties, normalizeDefinition } from '../../../common/model';
 import { IContentTypeInfo, IListInfo, SpService } from '../../../common/spService';
@@ -44,7 +46,7 @@ import { LinkBuilder } from './LinkBuilder';
 import { readUrlParams } from '../../../common/urlPrefill';
 import { ContentLanguage } from '../../../common/model';
 import { VariantBar } from './VariantBar';
-import { getLanguage } from '../../../common/i18n';
+import { getLanguage, LANGUAGES, languageName } from '../../../common/i18n';
 import * as ds from './designerState';
 import styles from './FormDesigner.module.scss';
 import { t } from '../../../common/i18n';
@@ -130,6 +132,9 @@ const FormDesigner: React.FC<IFormDesignerProps> = ({ sp, currentUser }) => {
   /** Das Formular, das gerade gestaltet wird. */
   const definition = variant ? variant.definition : root;
 
+  const folderChecked = React.useRef<boolean>(false);
+  const theme = useTheme();
+
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
@@ -169,6 +174,23 @@ const FormDesigner: React.FC<IFormDesignerProps> = ({ sp, currentUser }) => {
       .catch(fail);
   }, [listId]);
 
+  /** Sichert den Definitionsordner einmal pro Sitzung ab. */
+  const protectFolder = async (): Promise<void> => {
+    if (folderChecked.current) {
+      return;
+    }
+    folderChecked.current = true;
+    try {
+      if (!(await sp.canSecureDefinitionFolder())) {
+        setStatus({ kind: MessageBarType.warning, text: t('Nur Website-Besitzer können Formulare speichern und bereitstellen.') });
+      } else if (await sp.secureDefinitionFolder()) {
+        setStatus({ kind: MessageBarType.success, text: t('Der Ordner «Websiteobjekte/FormDesigner» ist jetzt geschützt: Nur Website-Besitzer können Formulare und Skripte ändern, alle anderen behalten Leserechte.') });
+      }
+    } catch (e) {
+      setStatus({ kind: MessageBarType.error, text: t('Der Definitionsordner konnte nicht abgesichert werden: {0}', (e as Error).message) });
+    }
+  };
+
   const loadDefinition = async (): Promise<void> => {
     const ct = contentTypes.filter((c) => c.id === ctId)[0];
     if (!listId || !ct) {
@@ -181,7 +203,7 @@ const FormDesigner: React.FC<IFormDesignerProps> = ({ sp, currentUser }) => {
       let def = await sp.readDefinition(listId, ct.id, 'draft');
       if (!def) {
         const url = definitionUrlOf(ct);
-        def = url ? await sp.readJson<IFormDefinition>(url) : undefined;
+        def = url ? await sp.readDeployedDefinition(url) : undefined;
       }
       const usable = loadedFields.filter((f) => f.kind !== 'unsupported');
       const normalized = def ? normalizeDefinition(def) : createDefinition(usable.map((f) => f.internalName));
@@ -194,6 +216,7 @@ const FormDesigner: React.FC<IFormDesignerProps> = ({ sp, currentUser }) => {
       if (!def) {
         setStatus({ kind: MessageBarType.info, text: t('Für diesen Inhaltstyp gibt es noch kein Formular. Alle unterstützten Spalten wurden in einen Abschnitt gelegt.') });
       }
+      await protectFolder();
     } catch (e) {
       fail(e);
     } finally {
@@ -362,7 +385,7 @@ const FormDesigner: React.FC<IFormDesignerProps> = ({ sp, currentUser }) => {
   const ctOptions: IDropdownOption[] = contentTypes.map((c) => ({ key: c.id, text: c.name }));
 
   return (
-    <div className={styles.designer}>
+    <div className={styles.designer} style={themeVariables(theme)}>
       <div className={styles.toolbar}>
         <Dropdown label={t('Liste')} placeholder={t('Liste wählen')} options={listOptions} selectedKey={listId || null} onChange={(_, o) => o && setListId(String(o.key))} styles={{ root: { minWidth: 220 } }} />
         <Dropdown label={t('Inhaltstyp')} placeholder={t('Inhaltstyp wählen')} options={ctOptions} selectedKey={ctId || null} disabled={!contentTypes.length} onChange={(_, o) => o && setCtId(String(o.key))} styles={{ root: { minWidth: 180 } }} />
@@ -410,7 +433,7 @@ const FormDesigner: React.FC<IFormDesignerProps> = ({ sp, currentUser }) => {
       )}
 
       {definition && (
-        <Pivot selectedKey={view} onLinkClick={(item) => item && (item.props.itemKey === 'preview' ? openPreview() : setView(item.props.itemKey as View))} styles={{ root: { padding: '0 16px', background: '#fff' } }}>
+        <Pivot selectedKey={view} onLinkClick={(item) => item && (item.props.itemKey === 'preview' ? openPreview() : setView(item.props.itemKey as View))} styles={{ root: { padding: '0 16px', background: theme.semanticColors.bodyBackground } }}>
           <PivotItem itemKey="design" headerText={t('Entwurf')} itemIcon="Design" />
           <PivotItem itemKey="script" headerText={t('JavaScript')} itemIcon="Code" />
           <PivotItem itemKey="translations" headerText={t('Übersetzungen')} itemIcon="Translate" />
@@ -490,10 +513,7 @@ const FormDesigner: React.FC<IFormDesignerProps> = ({ sp, currentUser }) => {
               <Dropdown
                 label={t('Sprache der Vorschau')}
                 selectedKey={previewLanguage}
-                options={[
-                  { key: 'de', text: t('Deutsch') },
-                  { key: 'en', text: t('Englisch') }
-                ]}
+                options={LANGUAGES.map((l) => ({ key: l, text: languageName(l) }))}
                 styles={{ root: { width: 160 } }}
                 onChange={(_, o) => o && setPreviewLanguage(o.key as ContentLanguage)}
               />

@@ -2,7 +2,8 @@ import * as React from 'react';
 import { DefaultButton, MessageBar, MessageBarType, Pivot, PivotItem, PrimaryButton, Spinner, SpinnerSize, Stack, Text } from '@fluentui/react';
 import { FormMode, IFieldSettings, IFormDefinition, ISection } from '../model';
 import { FieldValue, FieldValues, ICurrentUser, ISpField, isEmptyValue, valueToText } from '../spTypes';
-import { SpService } from '../spService';
+import { isPartialSave, SpService } from '../spService';
+import { workdayOptions } from '../holidays';
 import { computeDefault } from '../defaults';
 import { validateFieldValue } from '../validation';
 import { FormScriptHost, IScriptHostBridge, MessageKind } from '../scriptEngine';
@@ -12,6 +13,7 @@ import { getLanguage, t } from '../i18n';
 import { localizeDefinition } from '../translate';
 import { ContentLanguage } from '../model';
 import { ElevatedCreate } from '../elevated';
+import { footerBar } from '../theme';
 import { loadScriptSources } from '../scriptLoader';
 import { prefillParams, resolvePrefill } from '../urlPrefill';
 
@@ -172,7 +174,7 @@ export class FormHost extends React.Component<IFormHostProps, IFormHostState> {
           .filter((s) => s.tabId === activeTab)
           .map((s) => this.renderSection(s, displayOnly))}
 
-        <Stack horizontal horizontalAlign="end" tokens={{ childrenGap: 8 }} styles={{ root: { borderTop: '1px solid #edebe9', paddingTop: 16 } }}>
+        <Stack horizontal horizontalAlign="end" tokens={{ childrenGap: 8 }} styles={footerBar}>
           {this.state.saving && <Spinner size={SpinnerSize.small} label={t('Wird gespeichert …')} labelPosition="right" />}
           {displayOnly ? (
             <>
@@ -245,7 +247,7 @@ export class FormHost extends React.Component<IFormHostProps, IFormHostState> {
       if (!field) {
         return;
       }
-      const r = computeDefault(field, this.settings(name), this.values, this.props.currentUser);
+      const r = computeDefault(field, this.settings(name), this.values, this.props.currentUser, workdayOptions(this.def.holidays));
       if (!r.has) {
         return;
       }
@@ -420,7 +422,13 @@ export class FormHost extends React.Component<IFormHostProps, IFormHostState> {
         this.props.onSaved();
       }
     } catch (e) {
-      this.messages.push({ kind: 'error', text: t('Speichern fehlgeschlagen: {0}', (e as Error).message) });
+      const text = (e as Error).message;
+      if (isPartialSave(e)) {
+        this.savedWithError = true;
+        this.messages.push({ kind: 'error', text: t('Das Element ist gespeichert, aber nicht vollständig: {0} Bitte das Element zum Bearbeiten öffnen und ergänzen.', text) });
+      } else {
+        this.messages.push({ kind: 'error', text: t('Speichern fehlgeschlagen: {0}', text) });
+      }
     } finally {
       this.setState({ saving: false });
       this.refresh();
@@ -435,6 +443,7 @@ export class FormHost extends React.Component<IFormHostProps, IFormHostState> {
       currentUser: this.props.currentUser,
       urlParams: this.props.urlParams || {},
       sp: this.props.sp,
+      workdays: workdayOptions(this.def.holidays),
       createElevated: this.props.preview
         ? async (target, fields) => {
             this.messages.push({ kind: 'info', text: t('Vorschau: In «{0}» würde ein Eintrag erstellt mit {1}', target, JSON.stringify(fields)) });

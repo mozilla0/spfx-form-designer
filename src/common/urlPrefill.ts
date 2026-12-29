@@ -73,10 +73,10 @@ export function parseSimpleValue(field: ISpField, raw: string): { value?: FieldV
     }
     case 'boolean': {
       const v = raw.trim().toLowerCase();
-      if (['1', 'true', 'ja', 'yes'].indexOf(v) >= 0) {
+      if (['1', 'true', 'ja', 'yes', 'oui', 'si', 'sì'].indexOf(v) >= 0) {
         return { value: true };
       }
-      if (['0', 'false', 'nein', 'no'].indexOf(v) >= 0) {
+      if (['0', 'false', 'nein', 'no', 'non'].indexOf(v) >= 0) {
         return { value: false };
       }
       return { error: t('«{0}» ist kein Ja/Nein-Wert.', raw) };
@@ -144,7 +144,7 @@ export async function resolvePrefill(params: Record<string, string>, fields: ISp
   const errors: string[] = [];
   for (const field of fields) {
     const raw = wanted[field.internalName.toLowerCase()];
-    if (raw === undefined || field.readOnly || field.kind === 'calculated' || field.kind === 'unsupported') {
+    if (raw === undefined || field.readOnly || field.kind === 'calculated' || field.kind === 'unsupported' || field.kind === 'attachments') {
       continue;
     }
     try {

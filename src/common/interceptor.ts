@@ -53,7 +53,7 @@ function readDebugMode(): DebugMode {
 
 export function fdLog(...args: unknown[]): void {
   if (debugMode !== 'off') {
-    console.log('%c[Form Designer]', 'color:#0f6cbd;font-weight:bold', ...args);
+    console.log('[Form Designer]', ...args);
   }
 }
 
@@ -88,7 +88,7 @@ function dispatch(req: IFormRequest | undefined, via: string): boolean {
   }
   const now = Date.now();
   if (lastDecision && lastDecision.url === req.url && now - lastDecision.at < DUPLICATE_WINDOW_MS) {
-    fdLog(`${via}: doppelte Meldung derselben Navigation – ${lastDecision.handled ? 'ebenfalls abgefangen' : 'ignoriert'}`);
+    fdLog(`${via}: duplicate event for the same navigation – ${lastDecision.handled ? 'also intercepted' : 'ignored'}`);
     return lastDecision.handled;
   }
   const handled = decide(req, via);
@@ -98,22 +98,22 @@ function dispatch(req: IFormRequest | undefined, via: string): boolean {
 
 function decide(req: IFormRequest, via: string): boolean {
   if (consumeSkip(req.url)) {
-    fdLog(`${via}: übersprungen (Rückfall auf ganze Seite)`, req);
+    fdLog(`${via}: skipped (falling back to full page)`, req);
     return false;
   }
   const reg = registrations.filter(
     (r) => (req.listId && req.listId === r.listId) || (!req.listId && req.listPath && req.listPath === r.listPath)
   )[0];
   if (!reg) {
-    fdLog(`${via}: Formular erkannt, aber nicht für eine registrierte Liste`, req);
+    fdLog(`${via}: form recognised, but not for a registered list`, req);
     return false;
   }
   if (debugMode === 'log') {
-    fdLog(`${via}: würde übernommen (Modus «log», keine Umleitung)`, req);
+    fdLog(`${via}: would be handled (mode "log", no redirect)`, req);
     return false;
   }
   const handled = reg.handler(req, via);
-  fdLog(`${via}: ${handled ? 'übernommen' : 'an SharePoint weitergegeben'}`, req);
+  fdLog(`${via}: ${handled ? 'handled' : 'passed on to SharePoint'}`, req);
   return handled;
 }
 
@@ -153,9 +153,9 @@ function install(): void {
         e.preventDefault();
       }
     });
-    fdLog('Navigation API aktiv');
+    fdLog('Navigation API active');
   } else {
-    fdLog('Navigation API nicht verfügbar – nur Klicks und window.open werden abgefangen');
+    fdLog('Navigation API not available – only clicks and window.open are intercepted');
   }
 
   // 2. Klicks auf Links
@@ -164,7 +164,7 @@ function install(): void {
     (e: MouseEvent) => {
       const target = e.target as Element | null;
       if (debugMode !== 'off') {
-        fdLog('Klick:', describeTarget(target));
+        fdLog('Click:', describeTarget(target));
       }
       if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) {
         return;
@@ -200,7 +200,7 @@ export function registerList(listId: string, listServerRelativeUrl: string, hand
   }
   registrations.push({ listId: id, listPath: path, handler });
   install();
-  fdLog(`Liste registriert: ${id} (${path}), Modus «${debugMode === 'off' ? 'normal' : debugMode}»`);
+  fdLog(`List registered: ${id} (${path}), mode "${debugMode === 'off' ? 'normal' : debugMode}"`);
 }
 
 export function unregisterList(listId: string): void {

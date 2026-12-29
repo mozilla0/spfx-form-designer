@@ -31,7 +31,9 @@ All three ship in the same package (`form-designer.sppkg`) so they always share 
 - Preview that runs the form script, optionally with an existing item
 - Prefill via URL parameters, with link generator
 - Display mode per form type: panel, dialog or full page, with configurable width
-- Multilingual: user interface in German and English, translatable form content
+- Multilingual: user interface in German, French, Italian and English, translatable form content
+- Follows the site theme and section backgrounds (Fluent UI)
+- Attachments, public holidays for workdays, dates in the site's time zone
 - Several forms per content type, chosen by URL parameter or audience
 - External script sources only from your own tenant or the approved script sources
 - Deployment with backup of the previous configuration and "Reset"
@@ -49,19 +51,20 @@ All three ship in the same package (`form-designer.sppkg`) so they always share 
 | Lookup (single/multiple) | Dropdown | `{ id, title }` / array of these |
 | Managed metadata (single/multiple) | Term picker with search | `{ termGuid, label }` / array of these |
 | Hyperlink or picture | URL and description | `{ url, description }` |
-| Calculated | Display only | `'Text'` (formatted by SharePoint) |
+| Attachments | add/remove files | Array of `{ name, url }` |
+| Calculated | display only | `'text'` (formatted by SharePoint) |
 
-Attachments, location, image columns and other types with their own UI (e.g. "Image" as file upload) are displayed but not yet editable.
+"Attachments" appears in the column list if attachments are enabled on the list. Location and image columns (image as file upload) are displayed but not yet editable.
 
 Managed metadata and hyperlinks are saved via `ValidateUpdateListItem`; depending on versioning settings, saving therefore creates an additional version.
 
 ## Multilingual support
 
-**User interface:** the designer, forms, panel, dialog and all messages appear in German or English depending on the language of the SharePoint page (German for all `de-*` cultures, English otherwise). Dates are displayed and entered in the culture's format, e.g. `03.11.2026` (de-CH) or `11/03/2026` (en-US).
+**User interface:** designer, forms, panel, dialog and all messages appear in German, French, Italian or English, depending on the language of the SharePoint page (other languages: English). Dates are displayed and entered in the culture's format, e.g. `03.11.2026` (de-CH) or `11/03/2026` (en-US). The diagnostic console log is always in English.
 
 **Form content:** in the designer's "Translations" view you can translate titles, subtitle, tabs, sections, field labels, help texts and custom error messages, and set the language in which the texts were entered. If a translation is missing, the entered text is shown. The preview lets you switch languages.
 
-Technically, the German texts double as keys (`t('Speichern')`); the English texts live in `src/common/i18n.en.ts`. A unit test checks that every text has a translation.
+Technically, the German texts double as keys (`t('Speichern')`); the translations live in `src/common/i18n.en.ts`, `i18n.fr.ts` and `i18n.it.ts`. A unit test checks that every text has all translations.
 
 ## Prefill via URL
 
@@ -189,6 +192,10 @@ Useful if the panel extension is not registered on the list or the form should o
 - Items do not remember which form they were created with.
 - Hidden fields are not access protection: values remain readable in list views and through the API.
 
+## Public holidays
+
+Under "Title and tabs" › "Public holidays" you select holidays individually and add other days off (`2026-12-31` once, `12-24` every year). They do not count as workdays in default values, formulas and `form.date.addWorkdays`. Without a selection, Monday to Friday apply. Holidays differ by region, so nothing is preselected.
+
 ## Header
 
 Under "Title and tabs" › "Header": style (plain, accent line, coloured band), subtitle with placeholders, Fluent UI icon, logo or image (URL or upload to "Site Assets/FormDesigner/Bilder" (folder name is fixed)), image position and accent colour. On the coloured band the text colour is chosen automatically for contrast.
@@ -235,7 +242,7 @@ In the site's "Site Assets" library, folder `FormDesigner`:
 
 The content type gets `New/Edit/DisplayFormClientSideComponentId` (runtime ID) and the path to the definition in `…ClientSideComponentProperties` (`{"definitionUrl": "…"}`).
 
-Site members need read access to "Site Assets" (default).
+The folder is secured when a site owner opens the designer and on every deployment: inheritance is broken and write roles without "Manage permissions" are replaced by "Read". Only site owners can therefore save and deploy. Write permissions granted manually later are removed again the next time. The runtime only loads definitions from this folder.
 
 ## Form script
 
@@ -267,7 +274,7 @@ form.onBeforeSave(async () => {
 | `form.showMessage(text, kind)` | `'info'`, `'warning'`, `'error'`, `'success'` |
 | `form.type` · `form.title` | Form type and title |
 | `form.urlParams` | All query parameters of the form URL |
-| `form.date` | `today`, `addDays`, `addWorkdays`, `endOfMonth`, `format`, `iso` |
+| `form.date` | `today`, `addDays`, `addWorkdays`, `isHoliday`, `endOfMonth`, `format`, `iso` |
 | `form.onAfterSave(fn)` | After saving, receives the item ID; on error the form stays open with a message |
 | `form.elevated.createItem(target, fields)` | Create an entry in a list without own permissions; requires the [Azure Function](api/README.md) |
 | `form.libs.<Name>` | Library from the script sources |
@@ -284,7 +291,7 @@ Add external `.js` files in the "JavaScript" view under "Script sources"; they l
 
 Form Designer reads the approved sources from the SharePoint page's Content Security Policy, which also contains Microsoft default sources. If it cannot be read, all sources outside the tenant are rejected. Sources are checked in the designer, on deployment and every time a form opens. If a source is rejected, the form script does not run and the form shows a message.
 
-Form script and formulas must not load code themselves (`import()`, `eval`, `new Function`, `<script>` etc.). This check is a guardrail, not a sandbox: anyone who can edit the definition in "Site Assets/FormDesigner" can add code that runs with the users' permissions. Restrict write access to that folder to site owners.
+Form script and formulas must not load code themselves (`import()`, `eval`, `new Function`, `<script>` etc.). This check is a guardrail, not a sandbox: scripts run with the permissions of the person opening the form. This is why the designer protects the definitions folder (see "Where definitions are stored").
 
 ## Development
 
@@ -308,9 +315,7 @@ For `npm run start`, enter your tenant and list in `config/serve.json`.
 
 ## Known limitations
 
-- `addWorkdays` does not take public holidays into account.
-- Dates are displayed in the browser's time zone.
-- Multi-value person and lookup fields, URL, managed metadata and attachment fields are not yet editable.
-- The user interface supports German and English; the diagnostic console log is in German.
-- Managed metadata terms are loaded up to six levels deep.
+- "Today" in default values and rules follows the browser; stored dates are displayed in the site's time zone.
+- Deleting and uploading attachments can create one additional version per file, depending on versioning.
+- Location and image columns (image as file upload) are displayed but cannot be edited yet.
 - Form script and formulas use `new Function`. If SharePoint Online blocks `unsafe-eval` through its Content Security Policy, an alternative will be needed.

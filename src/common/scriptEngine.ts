@@ -1,6 +1,6 @@
 import { FormMode } from './model';
 import { FieldValue, ICurrentUser } from './spTypes';
-import { scriptDateHelpers, toIsoDate } from './dateUtils';
+import { createDateHelpers, IWorkdayOptions, toIsoDate } from './dateUtils';
 import { SpService } from './spService';
 import { ElevatedCreate } from './elevated';
 import { t } from './i18n';
@@ -15,6 +15,8 @@ export interface IScriptHostBridge {
   /** Alle Query-Parameter der Formular-URL. */
   urlParams: Record<string, string>;
   sp?: SpService;
+  /** Feiertage des Formulars für form.date.addWorkdays. */
+  workdays?: IWorkdayOptions;
   /** Element mit erhöhten Rechten erstellen (Azure Function). */
   createElevated?: ElevatedCreate;
   hasField(name: string): boolean;
@@ -184,7 +186,7 @@ export class FormScriptHost {
       currentUser: bridge.currentUser
         ? { id: bridge.currentUser.id, displayName: bridge.currentUser.title, email: bridge.currentUser.email, loginName: bridge.currentUser.loginName }
         : undefined,
-      date: scriptDateHelpers,
+      date: createDateHelpers(bridge.workdays),
       sp: bridge.sp
         ? {
             webUrl: bridge.sp.webUrl,
@@ -217,7 +219,7 @@ export function checkScriptSyntax(script: string): string {
   try {
     // eslint-disable-next-line no-new-func
     const compiled = new Function('form', `"use strict";\n${script}`);
-    return typeof compiled === 'function' ? '' : 'Unbekannter Fehler';
+    return typeof compiled === 'function' ? '' : t('Unbekannter Fehler');
   } catch (e) {
     return (e as Error).message;
   }

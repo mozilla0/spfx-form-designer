@@ -1,4 +1,5 @@
 import { createFieldSettings, IFieldSettings, IFormDefinition, ISection, newId } from '../../../common/model';
+import { t } from '../../../common/i18n';
 
 /** Reine Hilfsfunktionen, die eine Formulardefinition unverändert lassen und eine neue liefern. */
 
@@ -77,22 +78,22 @@ export function placeFieldOnTab(def: IFormDefinition, name: string, tabId: strin
   let target = def.sections.filter((s) => s.tabId === tabId)[0];
   let next = def;
   if (!target) {
-    target = { id: newId('sec'), tabId, title: 'Neuer Abschnitt', columns: 2, fields: [] };
+    target = { id: newId('sec'), tabId, title: t('Neuer Abschnitt'), columns: 2, fields: [] };
     next = { ...def, sections: def.sections.concat([target]) };
   }
   return { def: placeField(next, name, target.id), sectionId: target.id };
 }
 
 export function addSection(def: IFormDefinition, tabId: string): { def: IFormDefinition; sectionId: string } {
-  const section: ISection = { id: newId('sec'), tabId, title: 'Neuer Abschnitt', columns: 2, fields: [] };
+  const section: ISection = { id: newId('sec'), tabId, title: t('Neuer Abschnitt'), columns: 2, fields: [] };
   return { def: { ...def, sections: def.sections.concat([section]) }, sectionId: section.id };
 }
 
 export function addTab(def: IFormDefinition): { def: IFormDefinition; tabId: string; sectionId: string } {
   const tabId = newId('tab');
-  const section: ISection = { id: newId('sec'), tabId, title: 'Neuer Abschnitt', columns: 2, fields: [] };
+  const section: ISection = { id: newId('sec'), tabId, title: t('Neuer Abschnitt'), columns: 2, fields: [] };
   return {
-    def: { ...def, tabs: def.tabs.concat([{ id: tabId, label: 'Neuer Tab' }]), sections: def.sections.concat([section]) },
+    def: { ...def, tabs: def.tabs.concat([{ id: tabId, label: t('Neuer Tab') }]), sections: def.sections.concat([section]) },
     tabId,
     sectionId: section.id
   };
@@ -124,11 +125,11 @@ export function moveSection(def: IFormDefinition, id: string, beforeId: string |
 }
 
 export function renameTab(def: IFormDefinition, tabId: string, label: string): IFormDefinition {
-  return { ...def, tabs: def.tabs.map((t) => (t.id === tabId ? { ...t, label } : t)) };
+  return { ...def, tabs: def.tabs.map((tab) => (tab.id === tabId ? { ...tab, label } : tab)) };
 }
 
 export function deleteTab(def: IFormDefinition, tabId: string): IFormDefinition {
-  return { ...def, tabs: def.tabs.filter((t) => t.id !== tabId), sections: def.sections.filter((s) => s.tabId !== tabId) };
+  return { ...def, tabs: def.tabs.filter((tab) => tab.id !== tabId), sections: def.sections.filter((s) => s.tabId !== tabId) };
 }
 
 export function updateFieldSettings(def: IFormDefinition, name: string, patch: Partial<IFieldSettings>): IFormDefinition {

@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Checkbox, ChoiceGroup, DefaultButton, Dropdown, Icon, IDropdownOption, IconButton, Stack, Text, TextField } from '@fluentui/react';
+import { Checkbox, ChoiceGroup, DefaultButton, Dropdown, Icon, IDropdownOption, IconButton, Stack, Text, TextField, useTheme } from '@fluentui/react';
 import { DateRule, FormMode, IFieldSettings, IFormDefinition, PatternKind, VisibilityOperator } from '../../../common/model';
 import { fieldKindLabel, ICurrentUser, ISpField, valueToText } from '../../../common/spTypes';
 import { computeDefault, defaultOptionsFor } from '../../../common/defaults';
@@ -7,7 +7,9 @@ import { PATTERNS } from '../../../common/validation';
 import { formatDateWithWeekday } from '../../../common/dateUtils';
 import { PANEL_SIZES } from '../../../common/panelSize';
 import { DisplayMode, displayModeOf, HeaderStyle, IFormHeader, PanelSize } from '../../../common/model';
-import { DEFAULT_ACCENT, isHexColor } from '../../../common/components/FormHeader';
+import { HolidayKey, holidayOptions, parseCustomDays, workdayOptions } from '../../../common/holidays';
+import { errorText, subtext } from '../../../common/theme';
+import { isHexColor } from '../../../common/components/FormHeader';
 import {
   deleteSection,
   deleteTab,
@@ -88,6 +90,7 @@ const Group: React.FC<{ legend: string }> = ({ legend, children }) => (
 const ICON_SUGGESTIONS: string[] = ['Repair', 'ShoppingCart', 'Contact', 'People', 'Calendar', 'TaskManager', 'Money', 'Ticket', 'Mail', 'Settings', 'Info', 'Warning'];
 
 const HeaderSettings: React.FC<IPropertiesPanelProps> = (p) => {
+  const themeAccent = useTheme().palette.themePrimary;
   const def = p.definition;
   const h: IFormHeader = def.header || {};
   const [uploading, setUploading] = React.useState(false);
@@ -107,7 +110,7 @@ const HeaderSettings: React.FC<IPropertiesPanelProps> = (p) => {
         ]}
         onChange={(_, o) => o && set({ style: o.key as HeaderStyle })}
       />
-      <TextField label={t('Untertitel')} value={h.subtitle || ''} placeholder="Optional, z. B. Auftrag {Title}" onChange={(_, v) => set({ subtitle: v || '' })} />
+      <TextField label={t('Untertitel')} value={h.subtitle || ''} placeholder={t('Optional, z. B. Auftrag {Title}')} onChange={(_, v) => set({ subtitle: v || '' })} />
 
       <Stack horizontal verticalAlign="end" tokens={{ childrenGap: 8 }}>
         <TextField
@@ -117,8 +120,8 @@ const HeaderSettings: React.FC<IPropertiesPanelProps> = (p) => {
           styles={{ root: { flexGrow: 1 } }}
           onChange={(_, v) => set({ icon: (v || '').trim() })}
         />
-        <div style={{ width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid #e1dfdd', borderRadius: 4 }} aria-hidden="true">
-          {h.icon && <Icon iconName={h.icon} style={{ fontSize: 18, color: isHexColor(h.accentColor) ? h.accentColor : DEFAULT_ACCENT }} />}
+        <div className={styles.iconPreview} aria-hidden="true">
+          {h.icon && <Icon iconName={h.icon} style={{ fontSize: 18, color: isHexColor(h.accentColor) ? h.accentColor : themeAccent }} />}
         </div>
       </Stack>
       <div className={styles.chips}>
@@ -153,7 +156,7 @@ const HeaderSettings: React.FC<IPropertiesPanelProps> = (p) => {
         <DefaultButton text={uploading ? t('Wird hochgeladen …') : t('Bild hochladen')} iconProps={{ iconName: 'Upload' }} disabled={uploading} onClick={() => fileRef.current && fileRef.current.click()} />
         {h.imageUrl && <DefaultButton text={t('Entfernen')} onClick={() => set({ imageUrl: '' })} />}
       </Stack>
-      {uploadError && <Text styles={{ root: { color: '#a4262c' } }}>{uploadError}</Text>}
+      {uploadError && <Text styles={errorText}>{uploadError}</Text>}
       {h.imageUrl && (
         <ChoiceGroup
           label={t('Position des Bilds')}
@@ -170,7 +173,7 @@ const HeaderSettings: React.FC<IPropertiesPanelProps> = (p) => {
         <TextField
           label={t('Akzentfarbe')}
           value={h.accentColor || ''}
-          placeholder={DEFAULT_ACCENT}
+          placeholder={themeAccent}
           styles={{ root: { flexGrow: 1 } }}
           errorMessage={h.accentColor && !isHexColor(h.accentColor) ? t('Format #RRGGBB') : undefined}
           onChange={(_, v) => set({ accentColor: (v || '').trim() })}
@@ -178,12 +181,45 @@ const HeaderSettings: React.FC<IPropertiesPanelProps> = (p) => {
         <input
           type="color"
           aria-label={t('Akzentfarbe wählen')}
-          value={isHexColor(h.accentColor) ? (h.accentColor as string) : DEFAULT_ACCENT}
+          value={isHexColor(h.accentColor) ? (h.accentColor as string) : themeAccent}
           onChange={(e) => set({ accentColor: e.target.value })}
-          style={{ width: 40, height: 32, padding: 0, border: '1px solid #e1dfdd', borderRadius: 4, background: '#fff' }}
+          className={styles.colorInput}
         />
       </Stack>
       <span className={styles.hint}>{t('Beim farbigen Band wird die Schrift automatisch schwarz oder weiss gesetzt, je nachdem, was besser lesbar ist.')}</span>
+    </Group>
+  );
+};
+
+// ---------- Feiertage ----------
+
+const HolidaySettings: React.FC<IPropertiesPanelProps> = (p) => {
+  const settings = p.definition.holidays || { days: [], custom: [] };
+  const [text, setText] = React.useState<string>(settings.custom.join('\n'));
+  const invalid = parseCustomDays(text).invalid;
+  return (
+    <Group legend={t('Feiertage')}>
+      <span className={styles.hint}>{t('Gewählte Tage zählen bei Werktagen nicht mit (Standardwerte, Formeln und form.date.addWorkdays).')}</span>
+      <Dropdown
+        ariaLabel={t('Feiertage')}
+        multiSelect
+        placeholder={t('Keine')}
+        selectedKeys={settings.days}
+        options={holidayOptions()}
+        onChange={(_, o) => o && p.onChange({ ...p.definition, holidays: { ...settings, days: o.selected ? settings.days.concat([o.key as HolidayKey]) : settings.days.filter((d) => d !== o.key) } })}
+      />
+      <TextField
+        label={t('Weitere freie Tage')}
+        multiline
+        autoAdjustHeight
+        value={text}
+        description={t('Ein Datum pro Zeile: JJJJ-MM-TT für einen Tag, MM-TT für jedes Jahr.')}
+        errorMessage={invalid.length ? t('Ungültig: {0}', invalid.join(', ')) : undefined}
+        onChange={(_, v) => {
+          setText(v || '');
+          p.onChange({ ...p.definition, holidays: { ...settings, custom: parseCustomDays(v || '').days } });
+        }}
+      />
     </Group>
   );
 };
@@ -215,6 +251,7 @@ const FormProperties: React.FC<IPropertiesPanelProps> = (p) => {
         <span className={styles.hint}>{t('Parameter fd_<InternerName>=Wert in der URL belegen Felder vor, z. B. ?fd_Title=Heizung. Danach läuft das Formular-Skript; alle Parameter stehen dort als form.urlParams zur Verfügung.')}</span>
         <DefaultButton text={t('Link erzeugen')} iconProps={{ iconName: 'Link' }} onClick={p.onOpenLinkBuilder} />
       </Group>
+      <HolidaySettings {...p} />
       <Group legend={t('Darstellung aus der Listenansicht')}>
         {(['new', 'edit', 'display'] as FormMode[]).map((m) => (
           <Dropdown
@@ -346,7 +383,7 @@ const FieldProperties: React.FC<IPropertiesPanelProps & { name: string }> = (p) 
     .filter((n) => n !== p.name)
     .map((n) => ({ key: n, text: `${p.fieldsByName[n].title} (${n})` }));
   const defaultOptions = defaultOptionsFor(kind);
-  const preview = field ? computeDefault(field, s, {}, p.currentUser) : { has: false };
+  const preview = field ? computeDefault(field, s, {}, p.currentUser, workdayOptions(p.definition.holidays)) : { has: false };
 
   let previewText = '';
   if (preview.has) {
@@ -364,11 +401,11 @@ const FieldProperties: React.FC<IPropertiesPanelProps & { name: string }> = (p) 
       <TextField label={t('Bezeichnung')} placeholder={field ? field.title : ''} value={s.label || ''} onChange={(_, v) => set({ label: v || '' })} description={t('Leer lassen, um den Spaltennamen zu verwenden.')} />
       <Stack horizontal tokens={{ childrenGap: 16 }}>
         <div>
-          <Text variant="small" styles={{ root: { color: '#605e5c', display: 'block' } }}>{t('Interner Name')}</Text>
+          <Text variant="small" styles={subtext}>{t('Interner Name')}</Text>
           <Text styles={{ root: { fontFamily: 'Consolas, monospace' } }}>{p.name}</Text>
         </div>
         <div>
-          <Text variant="small" styles={{ root: { color: '#605e5c', display: 'block' } }}>{t('Spaltentyp')}</Text>
+          <Text variant="small" styles={subtext}>{t('Spaltentyp')}</Text>
           <Text>{field ? fieldKindLabel(kind) : t('Spalte fehlt')}</Text>
         </div>
       </Stack>

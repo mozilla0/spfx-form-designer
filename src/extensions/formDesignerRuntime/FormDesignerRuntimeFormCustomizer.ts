@@ -12,6 +12,7 @@ import { readUrlParams } from '../../common/urlPrefill';
 import { createElevatedClient, ElevatedCreate } from '../../common/elevated';
 import { loadMembership } from '../../common/audience';
 import { audiencesOf, IResolvedForm, MembershipCheck, resolveForm } from '../../common/variants';
+import { readPageTheme } from '../../common/theme';
 import FormDesignerRuntime, { IFormDesignerRuntimeProps } from './components/FormDesignerRuntime';
 import { setCulture, t } from '../../common/i18n';
 
@@ -45,7 +46,7 @@ export default class FormDesignerRuntimeFormCustomizer extends BaseFormCustomize
       }
       const listId = this.context.list.guid.toString();
       const [definition, fields] = await Promise.all([
-        this._sp.readJson<IFormDefinition>(this.properties.definitionUrl),
+        this._sp.readDeployedDefinition(this.properties.definitionUrl),
         this._sp.getFields(listId, this.context.contentType.id)
       ]);
       if (!definition) {
@@ -70,6 +71,7 @@ export default class FormDesignerRuntimeFormCustomizer extends BaseFormCustomize
     const urlParams = readUrlParams(window.location.href);
     const resolved: IResolvedForm | undefined = this._definition ? resolveForm(this._definition, this.mode(), urlParams, this._isMember) : undefined;
     const element: React.ReactElement<IFormDesignerRuntimeProps> = React.createElement(FormDesignerRuntime, {
+      theme: readPageTheme(this.context.serviceScope),
       definition: resolved ? resolved.definition : undefined,
       notice: resolved ? resolved.notice : undefined,
       fields: this._fields,

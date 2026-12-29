@@ -21,11 +21,11 @@ const SNIPPETS = (): Array<{ label: string; code: string }> => [
   { label: t('Bei Feldänderung reagieren'), code: "form.field('Title').onChange(value => {\n  \n});\n" },
   { label: t('Feld ein-/ausblenden'), code: "form.field('Title').visible = false;\n" },
   { label: t('Pflichtfeld abhängig setzen'), code: "form.field('Title').required = true;\n" },
-  { label: t('Eigene Feldprüfung'), code: "form.field('Title').validate(value => {\n  if (value && value.length < 5) return 'Der Titel ist zu kurz.';\n});\n" },
-  { label: t('Eintrag mit erhöhten Rechten'), code: "form.onAfterSave(async itemId => {\n  await form.elevated.createItem('ziel', { Title: form.field('Title').value });\n});\n" },
-  { label: t('Prüfung vor dem Speichern'), code: "form.onBeforeSave(() => {\n  if (!form.field('Title').value) return 'Der Titel fehlt.';\n});\n" },
-  { label: t('Datum vorbelegen'), code: "form.onReady(() => {\n  if (form.type === 'new') form.field('Datum').value = form.date.addWorkdays(form.date.today(), 5);\n});\n" },
-  { label: t('Titel dynamisch setzen'), code: "form.title = 'Auftrag ' + form.field('Title').value;\n" },
+  { label: t('Eigene Feldprüfung'), code: "form.field('Title').validate(value => {\n  if (value && value.length < 5) return '" + t('Der Titel ist zu kurz.') + "';\n});\n" },
+  { label: t('Eintrag mit erhöhten Rechten'), code: "form.onAfterSave(async itemId => {\n  await form.elevated.createItem('journal', { Title: form.field('Title').value });\n});\n" },
+  { label: t('Prüfung vor dem Speichern'), code: "form.onBeforeSave(() => {\n  if (!form.field('Title').value) return '" + t('Der Titel fehlt.') + "';\n});\n" },
+  { label: t('Datum vorbelegen'), code: "form.onReady(() => {\n  if (form.type === 'new') form.field('DueDate').value = form.date.addWorkdays(form.date.today(), 5);\n});\n" },
+  { label: t('Titel dynamisch setzen'), code: "form.title = '# ' + form.field('Title').value;\n" },
   { label: t('Hinweis anzeigen'), code: "form.showMessage('Text', 'info');\n" }
 ];
 
@@ -113,7 +113,7 @@ export const ScriptEditor: React.FC<IScriptEditorProps> = (p) => {
           <p className={styles.panelTitle}>{t('Felder (interne Namen)')}</p>
           <div className={styles.chips} style={{ marginTop: 8 }}>
             {p.fields.map((f) => (
-              <button key={f.internalName} type="button" className={styles.chip} title={f.title} aria-label={`form.field('${f.internalName}') einfügen`} onClick={() => insert(`form.field('${f.internalName}')`)}>
+              <button key={f.internalName} type="button" className={styles.chip} title={f.title} aria-label={t('{0} einfügen', `form.field('${f.internalName}')`)} onClick={() => insert(`form.field('${f.internalName}')`)}>
                 {f.internalName}
               </button>
             ))}

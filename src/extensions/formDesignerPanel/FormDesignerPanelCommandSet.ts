@@ -2,7 +2,7 @@ import { Log } from '@microsoft/sp-core-library';
 import { BaseListViewCommandSet, type Command, type IListViewCommandSetExecuteEventParameters } from '@microsoft/sp-listview-extensibility';
 
 import { RUNTIME_COMPONENT_ID } from '../../common/constants';
-import { displayModeOf, IFormDefinition, IRuntimeProperties, normalizeDefinition } from '../../common/model';
+import { displayModeOf, IRuntimeProperties, normalizeDefinition } from '../../common/model';
 import { IFormRequest } from '../../common/formUrl';
 import { fdLog, getDebugMode, registerList, unregisterList } from '../../common/interceptor';
 import { panelCssWidth } from '../../common/panelSize';
@@ -14,6 +14,7 @@ import { IListFormConfig, isOverlayOpen, openFormOverlay } from '../../common/co
 import { createElevatedClient, ElevatedCreate } from '../../common/elevated';
 import { loadMembership } from '../../common/audience';
 import { audiencesOf, FORM_PARAM, MembershipCheck, resolveForm } from '../../common/variants';
+import { readPageTheme } from '../../common/theme';
 import { setCulture } from '../../common/i18n';
 
 export interface IFormDesignerPanelCommandSetProperties {}
@@ -79,30 +80,30 @@ export default class FormDesignerPanelCommandSet extends BaseListViewCommandSet<
       .then(() => {
         this._ready = true;
         this.openFromPageUrl();
-        fdLog(`Bereit: ${this._configs.length} Inhaltstyp(en) mit Form-Designer-Formular`, this._configs.map((c) => c.contentTypeId));
+        fdLog(`Ready: ${this._configs.length} content type(s) with a Form Designer form`, this._configs.map((c) => c.contentTypeId));
       })
       .catch((e: Error) => {
         Log.error(LOG_SOURCE, e);
-        fdLog('Konfiguration konnte nicht geladen werden – Formulare öffnen als ganze Seite', e.message);
+        fdLog('Configuration could not be loaded – forms open as a full page', e.message);
       });
     return Promise.resolve();
   }
 
   public onExecute(event: IListViewCommandSetExecuteEventParameters): void {
     if (event.itemId === 'FD_DIAG') {
-      fdLog('Diagnose', {
-        liste: this._listId,
-        bereit: this._ready,
-        modus: getDebugMode(),
+      fdLog('Diagnostics', {
+        list: this._listId,
+        ready: this._ready,
+        mode: getDebugMode(),
         navigationApi: 'navigation' in window,
-        formulare: this._configs.map((c) => ({
-          inhaltstyp: c.contentTypeId,
-          darstellung: {
-            neu: displayModeOf(c.definition.layout, 'new'),
-            bearbeiten: displayModeOf(c.definition.layout, 'edit'),
-            anzeigen: displayModeOf(c.definition.layout, 'display')
+        forms: this._configs.map((c) => ({
+          contentType: c.contentTypeId,
+          display: {
+            new: displayModeOf(c.definition.layout, 'new'),
+            edit: displayModeOf(c.definition.layout, 'edit'),
+            view: displayModeOf(c.definition.layout, 'display')
           },
-          breite: panelCssWidth(c.definition.layout) || 'Standard'
+          width: panelCssWidth(c.definition.layout) || 'default'
         }))
       });
     }
@@ -121,7 +122,10 @@ export default class FormDesignerPanelCommandSet extends BaseListViewCommandSet<
       if (!url) {
         continue;
       }
-      const def = await this._sp.readJson<IFormDefinition>(url);
+      const def = await this._sp.readDeployedDefinition(url).catch((e: Error) => {
+        Log.error(LOG_SOURCE, e);
+        return undefined;
+      });
       if (def) {
         configs.push({ contentTypeId: ct.id, definition: normalizeDefinition(def) });
       }
@@ -184,6 +188,7 @@ export default class FormDesignerPanelCommandSet extends BaseListViewCommandSet<
       return false;
     }
     openFormOverlay({
+      theme: readPageTheme(this.context.serviceScope),
       sp: this._sp,
       listId: this._listId,
       request: req,
@@ -195,7 +200,7 @@ export default class FormDesignerPanelCommandSet extends BaseListViewCommandSet<
       isMember: this._isMember,
       createElevated: this._createElevated
     });
-    fdLog(`Formular «${req.mode}» als ${mode === 'dialog' ? 'Dialog' : 'Panel'} geöffnet (${via})`);
+    fdLog(`Form "${req.mode}" opened as ${mode === 'dialog' ? 'dialog' : 'panel'} (${via})`);
     return true;
   }
 

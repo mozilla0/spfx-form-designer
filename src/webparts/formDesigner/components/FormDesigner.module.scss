@@ -1,18 +1,31 @@
 @import '~@fluentui/react/dist/sass/References.scss';
 
-$primary: "[theme:themePrimary, default:#0f6cbd]";
-$primaryLight: "[theme:themeLighterAlt, default:#eff6fc]";
-$line: #d1d1d1;
-$lineSoft: #e1dfdd;
-$muted: #605e5c;
-$danger: #a4262c;
+// Farben: zuerst das Theme des Abschnitts (CSS-Variablen aus theme.ts), sonst das Theme der Website.
+$surface: var(--fd-surface, "[theme:bodyBackground, default:#ffffff]");
+$canvas: var(--fd-canvas, "[theme:bodyStandoutBackground, default:#faf9f8]");
+$text: var(--fd-text, "[theme:bodyText, default:#323130]");
+$subtext: var(--fd-subtext, "[theme:bodySubtext, default:#605e5c]");
+$divider: var(--fd-divider, "[theme:bodyDivider, default:#edebe9]");
+$border: var(--fd-border, "[theme:bodySubtext, default:#605e5c]");
+$input: var(--fd-input, "[theme:inputBackground, default:#ffffff]");
+$input-text: var(--fd-input-text, "[theme:inputText, default:#323130]");
+$hover: var(--fd-hover, "[theme:listItemBackgroundHovered, default:#f3f2f1]");
+$primary: var(--fd-primary, "[theme:themePrimary, default:#0078d4]");
+$on-primary: var(--fd-on-primary, "[theme:white, default:#ffffff]");
+$selected: var(--fd-selected, "[theme:bodyStandoutBackground, default:#faf9f8]");
+$link: var(--fd-link, "[theme:link, default:#0078d4]");
+$error: var(--fd-error, "[theme:errorText, default:#a4262c]");
+$error-bg: var(--fd-error-bg, "[theme:errorBackground, default:#fde7e9]");
+$success-bg: var(--fd-success-bg, "[theme:successBackground, default:#dff6dd]");
+$warning-bg: var(--fd-warning-bg, "[theme:warningBackground, default:#fff4ce]");
+$message-text: var(--fd-message-text, "[theme:messageText, default:#323130]");
 
 .designer {
   font-family: $ms-font-family-fallbacks;
-  color: #323130;
-  background: #f5f5f5;
-  border: 1px solid $lineSoft;
-  border-radius: 6px;
+  color: $text;
+  background: $canvas;
+  border: 1px solid $divider;
+  border-radius: 4px;
   overflow: hidden;
 }
 
@@ -22,8 +35,8 @@ $danger: #a4262c;
   align-items: flex-end;
   gap: 12px 16px;
   padding: 12px 16px;
-  background: #fff;
-  border-bottom: 1px solid $lineSoft;
+  background: $surface;
+  border-bottom: 1px solid $divider;
 }
 
 .toolbarGrow {
@@ -39,9 +52,9 @@ $danger: #a4262c;
 }
 
 .panel {
-  background: #fff;
-  border: 1px solid $lineSoft;
-  border-radius: 6px;
+  background: $surface;
+  border: 1px solid $divider;
+  border-radius: 4px;
   padding: 14px;
   box-sizing: border-box;
 }
@@ -61,8 +74,8 @@ $danger: #a4262c;
 }
 
 .paletteZoneOver {
-  border: 2px dashed $danger;
-  background: #fdf3f4;
+  border: 2px dashed $error;
+  background: $error-bg;
   padding: 13px;
 }
 
@@ -74,7 +87,7 @@ $danger: #a4262c;
 
 .hint {
   font-size: 12px;
-  color: $muted;
+  color: $subtext;
   line-height: 1.4;
 }
 
@@ -84,8 +97,8 @@ $danger: #a4262c;
   gap: 8px;
   min-height: 44px;
   padding: 4px 4px 4px 8px;
-  background: #faf9f8;
-  border: 1px solid $lineSoft;
+  background: $canvas;
+  border: 1px solid $divider;
   border-radius: 4px;
   cursor: grab;
   touch-action: none;
@@ -96,12 +109,12 @@ $danger: #a4262c;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .typeLabel {
   font-size: 12px;
-  color: $muted;
+  color: $subtext;
 }
 
 .canvas {
@@ -115,9 +128,9 @@ $danger: #a4262c;
 .formSurface {
   width: 100%;
   max-width: 880px;
-  background: #fff;
-  border: 1px solid $lineSoft;
-  border-radius: 6px;
+  background: $surface;
+  border: 1px solid $divider;
+  border-radius: 4px;
 }
 
 .formHeader {
@@ -126,7 +139,7 @@ $danger: #a4262c;
   justify-content: space-between;
   gap: 12px;
   padding: 16px 20px;
-  border-bottom: 1px solid $lineSoft;
+  border-bottom: 1px solid $divider;
 }
 
 .formTitle {
@@ -147,23 +160,34 @@ $danger: #a4262c;
   min-height: 32px;
   padding: 0 14px;
   border-radius: 16px;
-  border: 1px solid $line;
-  background: #fff;
+  border: 1px solid $border;
+  background: $surface;
+  color: $text;
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
   cursor: pointer;
+}
+
+.tab,
+.chip,
+.handle,
+.code {
+  &:focus-visible {
+    outline: 2px solid $primary;
+    outline-offset: 2px;
+  }
 }
 
 .tabActive {
   background: $primary;
   border-color: $primary;
-  color: #fff;
+  color: $on-primary;
 }
 
 .tabOver {
   border: 2px dashed $primary;
-  background: $primaryLight;
-  color: #323130;
+  background: $selected;
+  color: $text;
 }
 
 .sections {
@@ -174,10 +198,10 @@ $danger: #a4262c;
 }
 
 .section {
-  border: 1px solid $lineSoft;
-  border-radius: 6px;
+  border: 1px solid $divider;
+  border-radius: 4px;
   padding: 12px 14px 14px;
-  background: #fff;
+  background: $surface;
 }
 
 .sectionSelected {
@@ -201,7 +225,7 @@ $danger: #a4262c;
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   margin: 0;
 }
@@ -215,12 +239,12 @@ $danger: #a4262c;
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: $muted;
+  color: $subtext;
   cursor: grab;
   touch-action: none;
 
   &:hover {
-    background: #f3f2f1;
+    background: $hover;
   }
 }
 
@@ -234,16 +258,16 @@ $danger: #a4262c;
 .sectionBodyOver {
   outline: 2px dashed $primary;
   outline-offset: 4px;
-  background: $primaryLight;
+  background: $selected;
 }
 
 .empty {
   grid-column: 1 / -1;
   padding: 16px;
   text-align: center;
-  font-size: 13px;
-  color: $muted;
-  border: 1px dashed $line;
+  font-size: 14px;
+  color: $subtext;
+  border: 1px dashed $border;
   border-radius: 4px;
 }
 
@@ -251,9 +275,9 @@ $danger: #a4262c;
   position: relative;
   min-width: 0;
   padding: 10px 12px;
-  border: 1px dashed #b3b0ad;
+  border: 1px dashed $border;
   border-radius: 4px;
-  background: #fff;
+  background: $surface;
   cursor: grab;
   touch-action: none;
   outline: none;
@@ -265,7 +289,7 @@ $danger: #a4262c;
 
 .fieldCardSelected {
   border: 2px solid $primary;
-  background: $primaryLight;
+  background: $selected;
   padding: 9px 11px;
 }
 
@@ -278,7 +302,7 @@ $danger: #a4262c;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .fieldLabel {
@@ -286,45 +310,47 @@ $danger: #a4262c;
 }
 
 .required {
-  color: $danger;
+  color: $error;
   font-weight: 600;
 }
 
 .badge {
-  font-size: 11px;
+  font-size: 12px;
   padding: 1px 6px;
   border-radius: 8px;
-  background: #f3f2f1;
-  color: #3b3a39;
+  background: $hover;
+  color: $text;
 }
 
 .badgeScript {
-  background: #f4effb;
-  color: #5c2e91;
+  background: $canvas;
+  color: $text;
+  border: 1px solid $divider;
   font-weight: 600;
 }
 
 .badgeRule {
-  background: #e8f2fb;
-  color: #004578;
+  background: $canvas;
+  color: $text;
+  border: 1px solid $divider;
 }
 
 .badgeDefault {
-  background: #e7f4e4;
-  color: #0b5a08;
+  background: $success-bg;
+  color: $message-text;
 }
 
 .badgeCond {
-  background: #fdf1e5;
-  color: #8a3707;
+  background: $warning-bg;
+  color: $message-text;
 }
 
 .mockInput {
   margin-top: 6px;
   height: 30px;
-  border: 1px solid $line;
+  border: 1px solid $border;
   border-radius: 2px;
-  background: #fff;
+  background: $surface;
 }
 
 .mockInputTall {
@@ -340,7 +366,7 @@ $danger: #a4262c;
 }
 
 .group {
-  border: 1px solid $lineSoft;
+  border: 1px solid $divider;
   border-radius: 4px;
   padding: 10px 12px 12px;
   display: flex;
@@ -351,7 +377,7 @@ $danger: #a4262c;
 }
 
 .groupLegend {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   padding: 0 4px;
 }
@@ -360,12 +386,12 @@ $danger: #a4262c;
   font-size: 12px;
   padding: 6px 8px;
   border-radius: 4px;
-  background: #f3f2f1;
+  background: $hover;
 }
 
 .resultError {
-  background: #fde7e9;
-  color: $danger;
+  background: $error-bg;
+  color: $error;
 }
 
 .scriptArea {
@@ -381,12 +407,12 @@ $danger: #a4262c;
   min-height: 520px;
   box-sizing: border-box;
   padding: 14px 16px;
-  border: 1px solid #30363d;
-  border-radius: 6px;
-  background: #0d1117;
-  color: #e6edf3;
+  border: 1px solid $border;
+  border-radius: 4px;
+  background: $input;
+  color: $input-text;
   font-family: Consolas, 'Cascadia Code', 'Courier New', monospace;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.55;
   tab-size: 2;
   resize: vertical;
@@ -407,10 +433,10 @@ $danger: #a4262c;
 .chip {
   min-height: 28px;
   padding: 0 8px;
-  border: 1px solid $line;
+  border: 1px solid $border;
   border-radius: 4px;
-  background: #fff;
-  color: #004578;
+  background: $surface;
+  color: $link;
   font-family: Consolas, 'Courier New', monospace;
   font-size: 12px;
   cursor: pointer;
@@ -420,30 +446,54 @@ $danger: #a4262c;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  font-size: 13px;
+  font-size: 14px;
 
   code {
     font-family: Consolas, 'Courier New', monospace;
     font-size: 12px;
-    color: #004578;
+    color: $link;
   }
 }
 
 .preview {
   flex: 1 1 100%;
   min-width: 0;
-  background: #fff;
-  border: 1px solid $lineSoft;
-  border-radius: 6px;
+  background: $surface;
+  border: 1px solid $divider;
+  border-radius: 4px;
 }
 
 .overlayCard {
   padding: 10px 12px;
   border: 2px solid $primary;
   border-radius: 4px;
-  background: #fff;
-  font-size: 13px;
+  background: $surface;
+  font-size: 14px;
   font-weight: 600;
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18);
   cursor: grabbing;
+}
+
+.grip {
+  display: flex;
+  color: $subtext;
+}
+
+.iconPreview {
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid $divider;
+  border-radius: 4px;
+}
+
+.colorInput {
+  width: 40px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid $border;
+  border-radius: 4px;
+  background: $input;
 }

@@ -8,6 +8,7 @@ import { SpService } from '../spService';
 import { FieldValues, ICurrentUser, ISpField } from '../spTypes';
 import { FormHost } from './FormHost';
 import { t } from '../i18n';
+import { ITheme, ThemeProvider } from '@fluentui/react';
 import { ElevatedCreate } from '../elevated';
 import { MembershipCheck, resolveForm } from '../variants';
 
@@ -18,6 +19,7 @@ export interface IListFormConfig {
 }
 
 export interface IFormOverlayProps {
+  theme: ITheme;
   sp: SpService;
   listId: string;
   request: IFormRequest;
@@ -75,7 +77,7 @@ export const FormOverlay: React.FC<IFormOverlayProps> = (p) => {
         config = p.configs[0];
       }
       if (!config) {
-        fdLog('Inhaltstyp ohne Form-Designer-Formular – Rückfall auf SharePoint', req);
+        fdLog('Content type without a Form Designer form – falling back to SharePoint', req);
         fallbackToPage(req.url);
         return;
       }
@@ -191,5 +193,5 @@ export function openFormOverlay(props: Omit<IFormOverlayProps, 'onClose'>): void
       window.location.reload();
     }
   };
-  ReactDOM.render(<FormOverlay {...props} onClose={close} />, host);
+  ReactDOM.render(<ThemeProvider theme={props.theme}><FormOverlay {...props} onClose={close} /></ThemeProvider>, host);
 }

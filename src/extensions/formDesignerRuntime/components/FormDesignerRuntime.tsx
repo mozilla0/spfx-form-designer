@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { MessageBar, MessageBarType, DefaultButton, Stack } from '@fluentui/react';
+import { MessageBar, MessageBarType, DefaultButton, ITheme, Stack, ThemeProvider } from '@fluentui/react';
 import { FormMode, IFormDefinition } from '../../../common/model';
 import { FieldValues, ICurrentUser, ISpField } from '../../../common/spTypes';
 import { SpService } from '../../../common/spService';
@@ -8,6 +8,7 @@ import { ElevatedCreate } from '../../../common/elevated';
 import { t } from '../../../common/i18n';
 
 export interface IFormDesignerRuntimeProps {
+  theme: ITheme;
   definition: IFormDefinition | undefined;
   fields: ISpField[];
   values: FieldValues;
@@ -24,7 +25,7 @@ export interface IFormDesignerRuntimeProps {
   notice?: string;
 }
 
-const FormDesignerRuntime: React.FC<IFormDesignerRuntimeProps> = (props) => {
+const RuntimeContent: React.FC<IFormDesignerRuntimeProps> = (props) => {
   if (props.loadError || !props.definition) {
     return (
       <Stack tokens={{ childrenGap: 12 }} styles={{ root: { padding: 24 } }}>
@@ -56,5 +57,11 @@ const FormDesignerRuntime: React.FC<IFormDesignerRuntimeProps> = (props) => {
     />
   );
 };
+
+const FormDesignerRuntime: React.FC<IFormDesignerRuntimeProps> = (props) => (
+  <ThemeProvider theme={props.theme}>
+    <RuntimeContent {...props} />
+  </ThemeProvider>
+);
 
 export default FormDesignerRuntime;

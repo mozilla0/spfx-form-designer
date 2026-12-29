@@ -9,6 +9,11 @@ import { parseFormUrl } from './formUrl';
 import { isHexColor, textColorOn } from './components/FormHeader';
 import { setCulture, t } from './i18n';
 import { en } from './i18n.en';
+import { fr } from './i18n.fr';
+import { it as italian } from './i18n.it';
+import { easterSunday, isHoliday, parseCustomDays, workdayOptions } from './holidays';
+import { SiteTime } from './siteTime';
+import { datePlaceholder } from './dateUtils';
 import { formatDate, parseDate } from './dateUtils';
 import { isEmptyValue, valueToText } from './spTypes';
 import { localizeDefinition } from './translate';
@@ -17,6 +22,7 @@ import { buildFormLink, parseDateParam, parseSimpleValue, prefillParams, readUrl
 import { checkScriptSource, findForbiddenCode, listTrustedHosts, parseCsp } from './scriptPolicy';
 import { audienceKey, resolveForm, suggestKey, validateVariants } from './variants';
 import { IFormDefinition, IFormVariant, normalizeDefinition } from './model';
+import { canManagePermissions, isDefinitionPath, planFolderPermissions } from './folderSecurity';
 /* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any */
 const fs: any = require('fs');
 const path: any = require('path');
@@ -182,7 +188,7 @@ describe('i18n', () => {
     expect(t('Mindestens {0} Zeichen eingeben.', 5)).toBe('Mindestens 5 Zeichen eingeben.');
   });
 
-  it('hat für jeden Text im Quellcode eine englische Übersetzung', () => {
+  it('hat für jeden Text im Quellcode alle Übersetzungen', () => {
     const missing: string[] = [];
     const pattern = /\bt\(\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")/g;
     const walk = (dir: string): void => {
@@ -195,9 +201,12 @@ describe('i18n', () => {
           let m: RegExpExecArray | null;
           while ((m = pattern.exec(src))) {
             const key = (m[1] !== undefined ? m[1] : m[2]).replace(/\\'/g, "'").replace(/\\"/g, '"');
-            if (!en[key]) {
-              missing.push(`${name}: ${key}`);
-            }
+            const holes = (x: string): string => (x.match(/\{\w+\}/g) || []).sort().join();
+            [en, fr, italian].forEach((texts, i) => {
+              if (!texts[key] || holes(texts[key]) !== holes(key)) {
+                missing.push(`${['en', 'fr', 'it'][i]} ${name}: ${key}`);
+              }
+            });
           }
         }
       });
@@ -332,5 +341,103 @@ describe('Weitere Formulare', () => {
     const opts = { webUrl: 'https://contoso.sharepoint.com/sites/test', listId: 'abc', listUrl: '/sites/test/Lists/Orders', contentTypeId: '0x0100', values: { Title: 'A' }, formKey: 'hr' };
     expect(buildFormLink({ ...opts, viaListPanel: true })).toContain('?fdOpen=new&fdForm=hr&fd_Title=A');
     expect(buildFormLink({ ...opts, viaListPanel: false })).toContain('&fdForm=hr&fd_Title=A');
+  });
+});
+
+describe('Schutz des Definitionsordners', () => {
+  const role = (Id: number, RoleTypeKind: number, Low: number): { Id: number; RoleTypeKind: number; BasePermissions: { Low: string } } => ({ Id, RoleTypeKind, BasePermissions: { Low: String(Low) } });
+  const full = role(1, 5, 4294967295);
+  const edit = role(6, 6, 1011030767);
+  const contribute = role(3, 3, 1011028719);
+  const read = role(2, 2, 138612833);
+  const limited = role(5, 1, 134287360);
+
+  it('ersetzt Schreibrollen durch Lesen und lässt Besitzer unverändert', () => {
+    const plan = planFolderPermissions(
+      [
+        { PrincipalId: 3, RoleDefinitionBindings: [full] },
+        { PrincipalId: 5, RoleDefinitionBindings: [edit, limited] },
+        { PrincipalId: 4, RoleDefinitionBindings: [read] },
+        { PrincipalId: 9, RoleDefinitionBindings: [read, contribute] }
+      ],
+      2
+    );
+    expect(plan).toEqual({ add: [5], remove: [{ principalId: 5, roleId: 6 }, { principalId: 9, roleId: 3 }] });
+    expect(planFolderPermissions([{ PrincipalId: 5, RoleDefinitionBindings: [read, limited] }], 2).remove).toEqual([]);
+    expect(canManagePermissions('4294967295')).toBe(true);
+    expect(canManagePermissions('1011030767')).toBe(false);
+  });
+  it('akzeptiert Definitionen nur aus dem geschützten Ordner', () => {
+    const ok = (p: string): boolean => isDefinitionPath(p, '/sites/a', 'FormDesigner');
+    expect(ok('/sites/a/SiteAssets/FormDesigner/L_0x01.json')).toBe(true);
+    ['/sites/a/SiteAssets/x.json', '/sites/b/SiteAssets/FormDesigner/x.json', '/sites/a/SiteAssets/FormDesigner/../x.json', '/sites/a/SiteAssets/FormDesigner/%2e%2e/x.json', '/sites/a/SiteAssets/FormDesigner/x.js', 'https://evil.example/x.json'].forEach((p) => expect([p, ok(p)]).toEqual([p, false]));
+    expect(isDefinitionPath('/SiteAssets/FormDesigner/x.json', '/', 'FormDesigner')).toBe(true);
+  });
+});
+
+describe('Feiertage', () => {
+  it('berechnet Ostern und bewegliche Feiertage', () => {
+    expect([2024, 2025, 2026, 2027, 2038].map((y) => toIsoDate(easterSunday(y)))).toEqual(['2024-03-31', '2025-04-20', '2026-04-05', '2027-03-28', '2038-04-25']);
+    expect(isHoliday('2026-05-14', { days: ['ascension'], custom: [] })).toBe(true);
+    expect(isHoliday('2026-06-04', { days: ['corpusChristi'], custom: [] })).toBe(true);
+    expect(isHoliday('2026-05-14', { days: ['whitMonday'], custom: [] })).toBe(false);
+  });
+  it('überspringt Feiertage bei Werktagen', () => {
+    const options = workdayOptions({ days: ['goodFriday', 'easterMonday'], custom: ['2026-04-08', '12-24'] });
+    // Gründonnerstag + 1 Werktag: Karfreitag, Wochenende und Ostermontag fallen weg.
+    expect(toIsoDate(addWorkdays('2026-04-02', 1, options))).toBe('2026-04-07');
+    expect(toIsoDate(addWorkdays('2026-04-02', 2, options))).toBe('2026-04-09');
+    expect(toIsoDate(addWorkdays('2026-04-07', -1, options))).toBe('2026-04-02');
+    expect(toIsoDate(addWorkdays('2027-12-23', 1, options))).toBe('2027-12-27');
+    const s = createFieldSettings();
+    s.defaultValue = { mode: 'formula', formula: "addWorkdays('2026-04-02', 1)" };
+    expect(computeDefault(field('date'), s, {}, undefined, options).value).toBe('2026-04-07');
+  });
+  it('liest eigene freie Tage', () => {
+    expect(parseCustomDays('2026-12-31\n12-24, 02-29; 2026-02-30 x')).toEqual({ days: ['2026-12-31', '12-24', '02-29'], invalid: ['2026-02-30 x'] });
+  });
+});
+
+describe('Zeitzone der Website', () => {
+  const reply = (status: number, value?: string): any => ({ ok: status < 300, status, json: async () => ({ value }) });
+  it('rechnet über SharePoint um und speichert Ergebnisse zwischen', async () => {
+    const calls: string[] = [];
+    const time = new SiteTime(async (p) => {
+      calls.push(decodeURIComponent(p));
+      return p.indexOf('utctolocaltime') > 0 ? reply(200, '2026-12-29T14:30:00') : reply(200, '2026-12-29T13:30:00Z');
+    });
+    expect(await time.toSite('2026-12-29T13:30:00Z')).toBe('2026-12-29T14:30');
+    expect(await time.toSite('2026-12-29T13:30:00Z')).toBe('2026-12-29T14:30');
+    expect(await time.toUtc('2026-12-29T14:30')).toBe('2026-12-29T13:30:00Z');
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toContain("localtimetoutc('2026-12-29T14:30:00')");
+  });
+  it('weicht nur bei fehlender Unterstützung auf den Browser aus', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const missing = new SiteTime(async () => reply(404));
+    expect(await missing.toUtc(await missing.toSite('2026-12-29T13:30:00Z'))).toBe('2026-12-29T13:30:00.000Z');
+    warn.mockRestore();
+    await expect(new SiteTime(async () => reply(503)).toUtc('2026-12-29T14:30')).rejects.toThrow('503');
+  });
+});
+
+describe('Anlagen und Sprachen', () => {
+  afterEach(() => setCulture('de-CH'));
+  it('behandelt gelöschte Anlagen als leer', () => {
+    expect(isEmptyValue([{ name: 'a.pdf', url: '/a.pdf', deleted: true }])).toBe(true);
+    expect(isEmptyValue([{ name: 'a.pdf', url: '/a.pdf' }])).toBe(false);
+    expect(valueToText([{ name: 'a.pdf' }, { name: 'b.pdf', url: '/b', deleted: true }])).toBe('a.pdf');
+  });
+  it('wählt die Sprache nach der Kultur der Seite', () => {
+    const save = (culture: string): string => {
+      setCulture(culture);
+      return t('Speichern');
+    };
+    expect(['de-CH', 'fr-CH', 'it-CH', 'en-US', 'es-ES'].map(save)).toEqual(['Speichern', 'Enregistrer', 'Salva', 'Save', 'Save']);
+    setCulture('fr-CH');
+    expect(datePlaceholder()).toBe('JJ.MM.AAAA');
+    expect(createDefinition(['Title']).baseLanguage).toBe('fr');
+    setCulture('it-IT');
+    expect(datePlaceholder()).toBe('GG/MM/AAAA');
   });
 });

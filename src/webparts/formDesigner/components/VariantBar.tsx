@@ -4,6 +4,7 @@ import { FormMode, IAudienceGroup, IFormDefinition, IFormVariant, newId } from '
 import { SpService } from '../../../common/spService';
 import { audienceKey, FORM_PARAM, suggestKey, validateVariants } from '../../../common/variants';
 import styles from './FormDesigner.module.scss';
+import { subtextBelow } from '../../../common/theme';
 import { t } from '../../../common/i18n';
 
 export interface IVariantBarProps {
@@ -140,9 +141,9 @@ export const VariantBar: React.FC<IVariantBarProps> = (p) => {
                 pickerSuggestionsProps={{ noResultsFoundText: t('Keine Gruppen gefunden'), loadingText: t('Suche …') }}
                 onChange={(items) => setEdited({ ...edited, audience: ((items || []) as IGroupTag[]).map((x) => x.group) })}
               />
-              <span className={styles.hint}>
+              <Text variant="small" styles={subtextBelow}>
                 {t('Mitglieder dieser Gruppen sehen das Formular automatisch. Passen mehrere, gewinnt das oberste. Ohne Zielgruppe öffnet es sich nur über einen Link mit dem Schlüssel.')}
-              </span>
+              </Text>
             </div>
             <MessageBar messageBarType={MessageBarType.info}>{t('Ausgeblendete Felder sind kein Zugriffsschutz: Die Werte bleiben in Listenansichten und über die API lesbar.')}</MessageBar>
             {searchError && <MessageBar messageBarType={MessageBarType.error}>{searchError}</MessageBar>}

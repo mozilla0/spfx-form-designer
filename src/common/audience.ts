@@ -31,7 +31,7 @@ export async function loadMembership(groups: IAudienceGroup[], sp: SpService, gr
       });
     }
   };
-  const warn = (e: Error): void => console.warn(`[Form Designer] Zielgruppen konnten nicht geprüft werden: ${e.message}`);
+  const warn = (e: Error): void => console.warn(`[Form Designer] Audiences could not be checked: ${e.message}`);
   await Promise.all([spGroups.length ? loadSp().catch(warn) : undefined, entra.length ? loadEntra().catch(warn) : undefined]);
   return (g) => member[audienceKey(g)] === true;
 }

@@ -2,16 +2,26 @@ import * as React from 'react';
 import * as ReactDom from 'react-dom';
 import { Version } from '@microsoft/sp-core-library';
 import { type IPropertyPaneConfiguration } from '@microsoft/sp-property-pane';
+import { ITheme, ThemeProvider } from '@fluentui/react';
+import { IReadonlyTheme } from '@microsoft/sp-component-base';
 import { BaseClientSideWebPart } from '@microsoft/sp-webpart-base';
 
 import { SpService } from '../../common/spService';
 import FormDesigner, { IFormDesignerProps } from './components/FormDesigner';
+import { readPageTheme, toFluentTheme } from '../../common/theme';
 import { setCulture } from '../../common/i18n';
 
 export interface IFormDesignerWebPartProps {}
 
 /** Webpart mit dem Form Designer. Gehört auf eine Seite, auf die nur Website-Besitzer Zugriff haben. */
 export default class FormDesignerWebPart extends BaseClientSideWebPart<IFormDesignerWebPartProps> {
+  private _theme: ITheme | undefined;
+
+  /** Wird beim Laden und bei jedem Wechsel von Theme oder Abschnittshintergrund aufgerufen. */
+  protected onThemeChanged(theme: IReadonlyTheme | undefined): void {
+    this._theme = theme ? toFluentTheme(theme) : undefined;
+  }
+
   protected onInit(): Promise<void> {
     setCulture(this.context.pageContext.cultureInfo.currentUICultureName);
     return super.onInit();
@@ -30,7 +40,8 @@ export default class FormDesignerWebPart extends BaseClientSideWebPart<IFormDesi
         loginName: ctx.user.loginName
       }
     });
-    ReactDom.render(element, this.domElement);
+    const theme = this._theme || readPageTheme(this.context.serviceScope);
+    ReactDom.render(React.createElement(ThemeProvider, { theme }, element), this.domElement);
   }
 
   protected onDispose(): void {

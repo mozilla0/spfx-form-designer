@@ -3,6 +3,7 @@ import { Checkbox, DefaultButton, Dialog, DialogFooter, DialogType, MessageBar, 
 import { IFormDefinition } from '../../../common/model';
 import { fieldKindLabel, ISpField } from '../../../common/spTypes';
 import { buildFormLink } from '../../../common/urlPrefill';
+import { subtext } from '../../../common/theme';
 import { t } from '../../../common/i18n';
 
 export interface ILinkBuilderProps {
@@ -51,7 +52,7 @@ export const LinkBuilder: React.FC<ILinkBuilderProps> = (p) => {
   p.definition.sections.forEach((s) =>
     s.fields.forEach((n) => {
       const f = p.fieldsByName[n];
-      if (f && !f.readOnly && f.kind !== 'calculated' && f.kind !== 'unsupported') {
+      if (f && !f.readOnly && f.kind !== 'calculated' && f.kind !== 'unsupported' && f.kind !== 'attachments') {
         names.push(n);
       }
     })
@@ -94,7 +95,7 @@ export const LinkBuilder: React.FC<ILinkBuilderProps> = (p) => {
             setViaPanel(!!c);
           }}
         />
-        <Text variant="small" styles={{ root: { color: '#605e5c' } }}>
+        <Text variant="small" styles={subtext}>
           {viaPanel
             ? t('Öffnet die Liste und darin das Formular «Neu». Voraussetzung: Die Panel-Erweiterung ist auf der Liste registriert.')
             : t('Öffnet direkt die Formularseite (ganze Seite).')}

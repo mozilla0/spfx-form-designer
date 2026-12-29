@@ -1,4 +1,4 @@
-import { getCulture } from './i18n';
+import { getCulture, getLanguage, Language } from './i18n';
 
 function pad2(n: number): string {
   return n < 10 ? `0${n}` : String(n);
@@ -29,16 +29,21 @@ export function addDays(d: unknown, n: number): Date {
   return x;
 }
 
-/** Addiert Werktage (Mo–Fr). Feiertage werden nicht berücksichtigt. */
-export function addWorkdays(d: unknown, n: number): Date {
+export interface IWorkdayOptions {
+  isHoliday?: (d: Date) => boolean;
+}
+
+/** Addiert Werktage (Mo–Fr, ohne die übergebenen Feiertage). */
+export function addWorkdays(d: unknown, n: number, options: IWorkdayOptions = {}): Date {
   const x = toLocalDate(d);
   let k = Number(n || 0);
   const step = k < 0 ? -1 : 1;
   k = Math.abs(k);
-  while (k > 0) {
+  // Obergrenze gegen Endlosschleifen bei unsinnigen Angaben.
+  for (let guard = 0; k > 0 && guard < 100000; guard++) {
     x.setDate(x.getDate() + step);
     const w = x.getDay();
-    if (w !== 0 && w !== 6) {
+    if (w !== 0 && w !== 6 && !(options.isHoliday && options.isHoliday(x))) {
       k--;
     }
   }
@@ -93,8 +98,13 @@ export function formatDateWithWeekday(d: unknown): string {
 
 /** Platzhalter für die Datumseingabe, z. B. «TT.MM.JJJJ» oder «MM/DD/YYYY». */
 export function datePlaceholder(): string {
-  const de = /^de\b/i.test(getCulture());
-  const names: Record<DatePart, string> = de ? { day: 'TT', month: 'MM', year: 'JJJJ' } : { day: 'DD', month: 'MM', year: 'YYYY' };
+  const byLanguage: Record<Language, Record<DatePart, string>> = {
+    de: { day: 'TT', month: 'MM', year: 'JJJJ' },
+    en: { day: 'DD', month: 'MM', year: 'YYYY' },
+    fr: { day: 'JJ', month: 'MM', year: 'AAAA' },
+    it: { day: 'GG', month: 'MM', year: 'AAAA' }
+  };
+  const names = byLanguage[getLanguage()];
   const sep = formatDate(new Date(2000, 10, 22)).replace(/[0-9]/g, '').charAt(0) || '.';
   return partOrder().map((p) => names[p]).join(sep);
 }
@@ -142,15 +152,28 @@ export function parseSwissDate(s: string): Date | null {
   return isNaN(d.getTime()) ? null : d;
 }
 
+export interface IScriptDateHelpers {
+  today: typeof today;
+  addDays: typeof addDays;
+  addWorkdays: (d: unknown, n: number) => Date;
+  isHoliday: (d: unknown) => boolean;
+  endOfMonth: typeof endOfMonth;
+  format: typeof formatDate;
+  iso: typeof toIsoDate;
+}
+
 /** Datumshilfen, die im Formular-Skript als form.date verfügbar sind. */
-export const scriptDateHelpers = {
-  today,
-  addDays,
-  addWorkdays,
-  endOfMonth,
-  format: formatDate,
-  iso: toIsoDate
-};
+export function createDateHelpers(options: IWorkdayOptions = {}): IScriptDateHelpers {
+  return {
+    today,
+    addDays,
+    addWorkdays: (d, n) => addWorkdays(d, n, options),
+    isHoliday: (d) => !!options.isHoliday && options.isHoliday(toLocalDate(d)),
+    endOfMonth,
+    format: formatDate,
+    iso: toIsoDate
+  };
+}
 
 export function pad(n: number): string {
   return pad2(n);

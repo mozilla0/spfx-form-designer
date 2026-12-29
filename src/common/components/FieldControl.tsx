@@ -17,30 +17,42 @@ import {
   Text,
   TextField
 } from '@fluentui/react';
+import { AttachmentsField } from './AttachmentsField';
 import { FieldValue, ILookupValue, ISpField, ITermValue, IUrlValue, IUserValue, valueToText } from '../spTypes';
 import { ITermOption, SpService } from '../spService';
 import { datePlaceholder, formatDate, parseDate, toIsoDate, toLocalDate } from '../dateUtils';
-import { getLanguage, t } from '../i18n';
+import { getCulture, t } from '../i18n';
+import { errorText, subtextBelow } from '../theme';
 
+/** Monats- und Tagesnamen aus der Kultur der Seite, übrige Texte aus der Übersetzung. */
 function datePickerStrings(): IDatePickerStrings {
-  if (getLanguage() !== 'de') {
-    return { ...defaultDatePickerStrings, invalidInputErrorMessage: t('Ungültiges Datum.'), isRequiredErrorMessage: '' };
-  }
+  const names = (options: Intl.DateTimeFormatOptions, count: number, date: (i: number) => Date): string[] => {
+    const format = new Intl.DateTimeFormat(getCulture(), options);
+    return Array.from({ length: count }, (_, i) => format.format(date(i)));
+  };
+  const month = (i: number): Date => new Date(2000, i, 1);
+  // 2. Januar 2000 war ein Sonntag.
+  const day = (i: number): Date => new Date(2000, 0, 2 + i);
   return {
     ...defaultDatePickerStrings,
-    months: ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'],
-    shortMonths: ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'],
-    days: ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'],
-    shortDays: ['S', 'M', 'D', 'M', 'D', 'F', 'S'],
-    goToToday: 'Heute',
-    prevMonthAriaLabel: 'Vorheriger Monat',
-    nextMonthAriaLabel: 'Nächster Monat',
-    prevYearAriaLabel: 'Vorheriges Jahr',
-    nextYearAriaLabel: 'Nächstes Jahr',
-    closeButtonAriaLabel: 'Schliessen',
-    invalidInputErrorMessage: 'Ungültiges Datum.',
+    months: names({ month: 'long' }, 12, month),
+    shortMonths: names({ month: 'short' }, 12, month),
+    days: names({ weekday: 'long' }, 7, day),
+    shortDays: names({ weekday: 'narrow' }, 7, day),
+    goToToday: t('Heute'),
+    prevMonthAriaLabel: t('Vorheriger Monat'),
+    nextMonthAriaLabel: t('Nächster Monat'),
+    prevYearAriaLabel: t('Vorheriges Jahr'),
+    nextYearAriaLabel: t('Nächstes Jahr'),
+    closeButtonAriaLabel: t('Schliessen'),
+    invalidInputErrorMessage: t('Ungültiges Datum.'),
     isRequiredErrorMessage: ''
   };
+}
+
+/** Sonntag nur für Kulturen, in denen die Woche üblicherweise dann beginnt. */
+function firstDayOfWeek(): DayOfWeek {
+  return /^en(-(US|CA))?$/i.test(getCulture()) ? DayOfWeek.Sunday : DayOfWeek.Monday;
 }
 
 export interface IFieldControlProps {
@@ -57,11 +69,10 @@ export interface IFieldControlProps {
   onBlur?: () => void;
 }
 
-const ERROR_STYLE = { root: { color: '#a4262c', display: 'block', marginTop: 4 } };
 
 const ErrorText: React.FC<{ text?: string }> = ({ text }) =>
   text ? (
-    <Text variant="small" styles={ERROR_STYLE} role="alert">
+    <Text variant="small" styles={errorText} role="alert">
       {text}
     </Text>
   ) : null;
@@ -335,13 +346,15 @@ export const FieldControl: React.FC<IFieldControlProps> = (p) => {
     return (
       <div>
         <Label>{p.label}</Label>
-        {field.kind === 'url' ? (
+        {field.kind === 'attachments' ? (
+          <AttachmentsField label={p.label} value={value} readOnly onChange={p.onChange} />
+        ) : field.kind === 'url' ? (
           <UrlDisplay field={field} value={value} />
         ) : (
           <Text styles={{ root: { whiteSpace: field.kind === 'note' ? 'pre-wrap' : 'normal', display: 'block', minHeight: 20 } }}>{displayText(field, value) || '–'}</Text>
         )}
         {p.help && (
-          <Text variant="small" styles={{ root: { color: '#605e5c', display: 'block', marginTop: 4 } }}>
+          <Text variant="small" styles={subtextBelow}>
             {p.help}
           </Text>
         )}
@@ -438,7 +451,7 @@ export const FieldControl: React.FC<IFieldControlProps> = (p) => {
           isRequired={p.required}
           disabled={p.disabled}
           allowTextInput
-          firstDayOfWeek={getLanguage() === 'de' ? DayOfWeek.Monday : DayOfWeek.Sunday}
+          firstDayOfWeek={firstDayOfWeek()}
           strings={datePickerStrings()}
           placeholder={datePlaceholder()}
           value={datePart}
@@ -495,6 +508,17 @@ export const FieldControl: React.FC<IFieldControlProps> = (p) => {
     case 'url':
       control = <UrlField {...p} />;
       break;
+    case 'attachments':
+      control = (
+        <div>
+          <Label required={p.required} disabled={p.disabled}>
+            {p.label}
+          </Label>
+          <AttachmentsField label={p.label} value={value} disabled={p.disabled} onChange={p.onChange} />
+          <ErrorText text={errorMessage} />
+        </div>
+      );
+      break;
     default:
       control = (
         <div>
@@ -508,7 +532,7 @@ export const FieldControl: React.FC<IFieldControlProps> = (p) => {
     <div>
       {control}
       {p.help && (
-        <Text variant="small" styles={{ root: { color: '#605e5c', display: 'block', marginTop: 4 } }}>
+        <Text variant="small" styles={subtextBelow}>
           {p.help}
         </Text>
       )}

@@ -1,5 +1,5 @@
 define([], function() {
   return {
-    "Diagnose": "Form Designer: Diagnose"
+    "Diagnose": "Form Designer: Diagnostics"
   }
 });

@@ -1,8 +1,6 @@
 import * as React from 'react';
-import { Icon, Text } from '@fluentui/react';
+import { Icon, Text, useTheme } from '@fluentui/react';
 import { IFormHeader } from '../model';
-
-export const DEFAULT_ACCENT: string = '#0f6cbd';
 
 export interface IFormHeaderProps {
   title: string;
@@ -38,11 +36,12 @@ export function isHexColor(v: string | undefined): boolean {
 
 /** Kopfbereich mit optionalem Icon, Logo und Untertitel. */
 export const FormHeader: React.FC<IFormHeaderProps> = ({ title, subtitle, header, compact }) => {
+  const theme = useTheme();
   const h = header || {};
-  const accent = isHexColor(h.accentColor) ? (h.accentColor as string).trim() : DEFAULT_ACCENT;
+  const accent = isHexColor(h.accentColor) ? (h.accentColor as string).trim() : theme.palette.themePrimary;
   const style = h.style || 'plain';
   const band = style === 'band';
-  const fg = band ? textColorOn(accent) : undefined;
+  const fg = band ? (isHexColor(accent) ? textColorOn(accent) : theme.palette.white) : undefined;
   const iconSize = compact ? 22 : 28;
   const imageHeight = compact ? 32 : 44;
   const image = h.imageUrl ? (
@@ -70,7 +69,7 @@ export const FormHeader: React.FC<IFormHeaderProps> = ({ title, subtitle, header
           {title}
         </Text>
         {subtitle && (
-          <Text variant="medium" styles={{ root: { color: band ? fg : '#605e5c', display: 'block', marginTop: 2, opacity: band ? 0.9 : 1 } }}>
+          <Text variant="medium" styles={{ root: { color: band ? fg : theme.semanticColors.bodySubtext, display: 'block', marginTop: 2 } }}>
             {subtitle}
           </Text>
         )}

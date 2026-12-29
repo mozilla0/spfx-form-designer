@@ -2,6 +2,7 @@ import { SPHttpClient, SPHttpClientResponse } from '@microsoft/sp-http';
 import { DEFINITION_FOLDER } from './constants';
 import { IAudienceGroup, IFormBackup, IFormDefinition } from './model';
 import {
+  IAttachmentValue,
   FieldKind,
   FieldValue,
   FieldValues,
@@ -11,8 +12,9 @@ import {
   IUrlValue,
   IUserValue
 } from './spTypes';
-import { toLocalDate, pad } from './dateUtils';
-import { getCulture } from './i18n';
+import { SiteTime } from './siteTime';
+import { getCulture, t } from './i18n';
+import { canManagePermissions, IRoleAssignment, isDefinitionPath, planFolderPermissions } from './folderSecurity';
 
 /** Begriff aus dem Ausdrucksspeicher mit Pfad zur Unterscheidung gleichnamiger Begriffe. */
 export interface ITermOption {
@@ -57,6 +59,8 @@ export type ContentTypeFormUpdate = Partial<Omit<IContentTypeInfo, 'id' | 'name'
 /** Systemspalten, die nie im Formular erscheinen. */
 const EXCLUDED_FIELDS: string[] = ['ContentType', 'Attachments', 'FileLeafRef', '_ComplianceTag', '_ComplianceTagWrittenTime', '_ComplianceTagUserId', '_IsRecord'];
 
+const ATTACHMENTS: string = 'Attachments';
+
 function odataEscape(value: string): string {
   return value.replace(/'/g, "''");
 }
@@ -97,6 +101,20 @@ function mapKind(f: any): FieldKind {
   }
 }
 
+/** Das Element existiert bereits, aber ein Teil (z. B. eine Anlage) wurde nicht gespeichert. */
+export class PartialSaveError extends Error {
+  public readonly partialSave: boolean = true;
+}
+
+/** Erkennung ohne instanceof, das bei nach ES5 übersetzten Fehlerklassen nicht greift. */
+export function isPartialSave(e: unknown): boolean {
+  return !!e && (e as { partialSave?: boolean }).partialSave === true;
+}
+
+function encodeName(name: string): string {
+  return encodeURIComponent(odataEscape(name));
+}
+
 /** Zugriff auf SharePoint über SPHttpClient (REST). */
 export class SpService {
   constructor(private readonly http: SPHttpClient, public readonly webUrl: string, public readonly webServerRelativeUrl: string) {}
@@ -113,6 +131,9 @@ export class SpService {
     });
     return this.json<T>(res);
   }
+
+  /** Umrechnung zwischen UTC und der Zeitzone der Website. */
+  private readonly siteTime: SiteTime = new SiteTime((path) => this.http.post(this.url(path), SPHttpClient.configurations.v1, { headers: JSON_HEADERS }));
 
   // ---------- Listen, Inhaltstypen, Spalten ----------
 
@@ -140,10 +161,11 @@ export class SpService {
   }
 
   public async getFields(listId: string, contentTypeId: string): Promise<ISpField[]> {
-    const r = await this.get(
-      `/_api/web/lists(guid'${listId}')/contenttypes('${contentTypeId}')/fields?$filter=Hidden eq false`
-    );
-    return (r.value as any[])
+    const [r, list] = await Promise.all([
+      this.get(`/_api/web/lists(guid'${listId}')/contenttypes('${contentTypeId}')/fields?$filter=Hidden eq false`),
+      this.get(`/_api/web/lists(guid'${listId}')?$select=EnableAttachments`)
+    ]);
+    const fields: ISpField[] = (r.value as any[])
       .filter((f) => EXCLUDED_FIELDS.indexOf(f.InternalName) < 0)
       .filter((f) => !f.ReadOnlyField || f.InternalName === 'Title' || f.TypeAsString === 'Calculated')
       .map((f) => ({
@@ -162,6 +184,10 @@ export class SpService {
         urlFormat: f.TypeAsString === 'URL' ? (f.DisplayFormat === 1 ? 'image' : 'hyperlink') : undefined,
         description: f.Description || ''
       }));
+    if (list && list.EnableAttachments) {
+      fields.push({ id: ATTACHMENTS, internalName: ATTACHMENTS, title: t('Anlagen'), typeAsString: ATTACHMENTS, kind: 'attachments', required: false, readOnly: false, choices: [], description: '' });
+    }
+    return fields;
   }
 
   public async updateContentTypeForms(listId: string, contentTypeId: string, update: ContentTypeFormUpdate): Promise<void> {
@@ -216,6 +242,9 @@ export class SpService {
       } else if (f.kind === 'lookup' || f.kind === 'lookupmulti') {
         select.push(`${f.internalName}/Id`, `${f.internalName}/${f.lookupField || 'Title'}`);
         expand.push(f.internalName);
+      } else if (f.kind === 'attachments') {
+        select.push('AttachmentFiles/FileName', 'AttachmentFiles/ServerRelativeUrl');
+        expand.push('AttachmentFiles');
       } else if (f.kind !== 'unsupported') {
         select.push(f.internalName);
       }
@@ -229,14 +258,28 @@ export class SpService {
     const values: FieldValues = {};
     fields.forEach((f) => {
       const text = texts[f.internalName] !== undefined ? texts[f.internalName] : texts[f.internalName.replace(/_/g, '_x005f_')];
-      values[f.internalName] = this.fromSp(f, item[f.internalName], text);
+      values[f.internalName] =
+        f.kind === 'attachments'
+          ? ((item.AttachmentFiles || []) as any[]).map((a) => ({ name: a.FileName, url: a.ServerRelativeUrl }) as IAttachmentValue)
+          : this.fromSp(f, item[f.internalName], text);
     });
+    // SharePoint liefert UTC; angezeigt wird die Zeitzone der Website.
+    await Promise.all(
+      fields
+        .filter((f) => (f.kind === 'date' || f.kind === 'datetime') && item[f.internalName])
+        .map(async (f) => {
+          const local = await this.siteTime.toSite(String(item[f.internalName]));
+          values[f.internalName] = f.kind === 'date' ? local.slice(0, 10) : local;
+        })
+    );
     return values;
   }
 
   public async saveItem(listId: string, itemId: number | undefined, fields: ISpField[], values: FieldValues, onlyFields?: string[]): Promise<number> {
     const payload: Record<string, unknown> = {};
     const formValues: Array<{ FieldName: string; FieldValue: string }> = [];
+    const dates: Array<{ name: string; local: string }> = [];
+    let attachments: IAttachmentValue[] = [];
     fields.forEach((f) => {
       if (f.readOnly || f.kind === 'unsupported' || f.kind === 'calculated') {
         return;
@@ -249,7 +292,11 @@ export class SpService {
         return;
       }
       const v = values[f.internalName];
-      if (VALIDATE_KINDS.indexOf(f.kind) >= 0) {
+      if (f.kind === 'attachments') {
+        attachments = Array.isArray(v) ? (v as IAttachmentValue[]) : [];
+      } else if ((f.kind === 'date' || f.kind === 'datetime') && typeof v === 'string' && v) {
+        dates.push({ name: f.internalName, local: v.length >= 16 ? v.slice(0, 16) : `${v.slice(0, 10)}T00:00` });
+      } else if (VALIDATE_KINDS.indexOf(f.kind) >= 0) {
         formValues.push({ FieldName: f.internalName, FieldValue: this.toFormValue(f, v) });
       } else if (f.kind === 'user' || f.kind === 'lookup') {
         payload[`${f.internalName}Id`] = v && typeof v === 'object' && !Array.isArray(v) && 'id' in v ? v.id : null;
@@ -259,6 +306,11 @@ export class SpService {
         payload[f.internalName] = this.toSp(f, v);
       }
     });
+    await Promise.all(
+      dates.map(async (d) => {
+        payload[d.name] = await this.siteTime.toUtc(d.local);
+      })
+    );
     let id = itemId;
     if (id) {
       if (Object.keys(payload).length) {
@@ -268,12 +320,18 @@ export class SpService {
       const created = await this.post(`/_api/web/lists(guid'${listId}')/items`, payload);
       id = created.Id as number;
     }
-    if (formValues.length) {
-      const r = await this.post(`/_api/web/lists(guid'${listId}')/items(${id})/ValidateUpdateListItem`, { formValues, bNewDocumentUpdate: false });
-      const failed = ((r && r.value) || []).filter((x: any) => x.HasException);
-      if (failed.length) {
-        throw new Error(failed.map((x: any) => `${x.FieldName}: ${x.ErrorMessage}`).join('; '));
+    try {
+      if (formValues.length) {
+        const r = await this.post(`/_api/web/lists(guid'${listId}')/items(${id})/ValidateUpdateListItem`, { formValues, bNewDocumentUpdate: false });
+        const failed = ((r && r.value) || []).filter((x: any) => x.HasException);
+        if (failed.length) {
+          throw new Error(failed.map((x: any) => `${x.FieldName}: ${x.ErrorMessage}`).join('; '));
+        }
       }
+      await this.saveAttachments(listId, id as number, attachments);
+    } catch (e) {
+      // Das Element ist schon angelegt: Ein erneutes Speichern würde es doppelt erstellen.
+      throw itemId ? e : new PartialSaveError((e as Error).message);
     }
     return id as number;
   }
@@ -283,6 +341,27 @@ export class SpService {
   private termCache: Record<string, ITermOption[]> = {};
 
   /** Lädt die Begriffe eines Ausdruckssatzes (optional unterhalb eines Ankerbegriffs). */
+  /** Löscht vorgemerkte und lädt neue Anlagen hoch – nacheinander, da SharePoint parallele Änderungen am Element ablehnt. */
+  private async saveAttachments(listId: string, itemId: number, attachments: IAttachmentValue[]): Promise<void> {
+    const base = `/_api/web/lists(guid'${listId}')/items(${itemId})/AttachmentFiles`;
+    for (const a of attachments.filter((x) => x.deleted && x.url)) {
+      await this.post(`${base}/GetByFileNameAsPath(DecodedUrl='${encodeName(a.name)}')`, undefined, { 'X-HTTP-Method': 'DELETE', 'IF-MATCH': '*' });
+      a.url = undefined;
+    }
+    for (const a of attachments.filter((x) => x.file && !x.deleted)) {
+      const res = await this.http.post(this.url(`${base}/AddUsingPath(DecodedUrl='${encodeName(a.name)}')`), SPHttpClient.configurations.v1, {
+        headers: { Accept: 'application/json;odata=nometadata' },
+        body: await (a.file as File).arrayBuffer()
+      });
+      if (!res.ok) {
+        throw new Error(t('Anlage «{0}»: {1}', a.name, await this.errorText(res)));
+      }
+      // Bereits hochgeladen: bei einem zweiten Versuch nicht erneut senden.
+      a.file = undefined;
+      a.url = a.name;
+    }
+  }
+
   public async getTerms(field: ISpField): Promise<ITermOption[]> {
     if (!field.termSetId) {
       return [];
@@ -314,19 +393,26 @@ export class SpService {
       }
       return out;
     };
-    const result: ITermOption[] = [];
-    const walk = async (path: string, parentPath: string, depth: number): Promise<void> => {
-      const terms = await fetchAll(path);
-      for (const term of terms) {
-        const label = labelOf(term);
-        const fullPath = parentPath ? `${parentPath} › ${label}` : label;
-        result.push({ termGuid: String(term.id), label, path: fullPath });
-        if (depth < 6 && term.childrenCount !== 0) {
-          await walk(`${base}/terms/${term.id}/children`, fullPath, depth + 1);
-        }
+    // Alle Ebenen laden; «seen» verhindert Endlosschleifen, Geschwister werden in kleinen Gruppen parallel geladen.
+    const seen: Record<string, boolean> = {};
+    const walk = async (path: string, parentPath: string): Promise<ITermOption[]> => {
+      const terms = (await fetchAll(path)).filter((x) => !seen[x.id] && (seen[x.id] = true));
+      const out: ITermOption[][] = [];
+      for (let i = 0; i < terms.length; i += 5) {
+        out.push(
+          ...(await Promise.all(
+            terms.slice(i, i + 5).map(async (term) => {
+              const label = labelOf(term);
+              const fullPath = parentPath ? `${parentPath} › ${label}` : label;
+              const children = term.childrenCount === 0 ? [] : await walk(`${base}/terms/${term.id}/children`, fullPath);
+              return [{ termGuid: String(term.id), label, path: fullPath }].concat(children);
+            })
+          ))
+        );
       }
+      return out.reduce((all, x) => all.concat(x), [] as ITermOption[]);
     };
-    await walk(field.anchorId ? `${base}/terms/${field.anchorId}/children` : `${base}/children`, '', 0);
+    const result = await walk(field.anchorId ? `${base}/terms/${field.anchorId}/children` : `${base}/children`, '');
     this.termCache[cacheKey] = result;
     return result;
   }
@@ -467,6 +553,62 @@ export class SpService {
     return this.readJson<IFormDefinition>(`${folder}/${this.definitionFileName(listId, contentTypeId, kind)}`);
   }
 
+  /** Liest eine bereitgestellte Definition; andere Orte als der geschützte Ordner werden abgelehnt. */
+  public async readDeployedDefinition(serverRelativeUrl: string): Promise<IFormDefinition | undefined> {
+    if (!isDefinitionPath(serverRelativeUrl, this.webServerRelativeUrl, DEFINITION_FOLDER)) {
+      throw new Error(t('Die Formulardefinition liegt nicht im geschützten Ordner «{0}»: {1}', DEFINITION_FOLDER, serverRelativeUrl));
+    }
+    return this.readJson<IFormDefinition>(serverRelativeUrl);
+  }
+
+  /** Darf die angemeldete Person den Definitionsordner absichern (Besitzer)? */
+  public async canSecureDefinitionFolder(): Promise<boolean> {
+    const item = this.folderItem(await this.ensureDefinitionFolder());
+    const r = await this.get(`${item}/EffectiveBasePermissions`);
+    return canManagePermissions((r.EffectiveBasePermissions || r).Low);
+  }
+
+  /**
+   * Nimmt allen ausser Besitzern die Schreibrechte auf den Definitionsordner; sie behalten Lesen.
+   * Liefert true, wenn Berechtigungen geändert wurden. Wirft, wenn der Schutz nicht erreicht wird.
+   */
+  public async secureDefinitionFolder(): Promise<boolean> {
+    const folder = await this.ensureDefinitionFolder();
+    if (!(await this.canSecureDefinitionFolder())) {
+      throw new Error(t('Nur Website-Besitzer können Formulare speichern und bereitstellen.'));
+    }
+    const item = this.folderItem(folder);
+    const readRole = (await this.get('/_api/web/roledefinitions/getbytype(2)?$select=Id')).Id as number;
+    const plan = async (): Promise<ReturnType<typeof planFolderPermissions>> => {
+      const r = await this.get(`${item}/roleassignments?$select=PrincipalId,RoleDefinitionBindings/Id,RoleDefinitionBindings/RoleTypeKind,RoleDefinitionBindings/BasePermissions&$expand=RoleDefinitionBindings&$top=5000`);
+      return planFolderPermissions(r.value as IRoleAssignment[], readRole);
+    };
+    let changed = false;
+    if (!(await this.get(`${item}?$select=HasUniqueRoleAssignments`)).HasUniqueRoleAssignments) {
+      await this.post(`${item}/breakroleinheritance(copyRoleAssignments=true,clearSubscopes=true)`);
+      changed = true;
+    }
+    const todo = await plan();
+    // Zuerst Lesen vergeben, damit niemand zwischenzeitlich den Zugriff verliert.
+    for (const id of todo.add) {
+      await this.post(`${item}/roleassignments/addroleassignment(principalid=${id},roledefid=${readRole})`);
+    }
+    for (const x of todo.remove) {
+      await this.post(`${item}/roleassignments/removeroleassignment(principalid=${x.principalId},roledefid=${x.roleId})`);
+    }
+    if (todo.remove.length) {
+      changed = true;
+      if ((await plan()).remove.length) {
+        throw new Error(t('Der Ordner «{0}» konnte nicht abgesichert werden.', folder));
+      }
+    }
+    return changed;
+  }
+
+  private folderItem(folder: string): string {
+    return `/_api/web/GetFolderByServerRelativePath(decodedurl='${odataEscape(folder)}')/ListItemAllFields`;
+  }
+
   public async saveBackup(listId: string, contentTypeId: string, backup: IFormBackup): Promise<string> {
     return this.writeJson(this.definitionFileName(listId, contentTypeId, 'backup'), backup);
   }
@@ -548,14 +690,10 @@ export class SpService {
         return !!raw;
       case 'multichoice':
         return Array.isArray(raw) ? raw : Array.isArray(raw.results) ? raw.results : [];
-      case 'date': {
-        const d = new Date(raw);
-        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-      }
-      case 'datetime': {
-        const d = new Date(raw);
-        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-      }
+      case 'date':
+      case 'datetime':
+        // Wird in getItem in die Zeitzone der Website umgerechnet.
+        return '';
       case 'user':
         return raw.Id ? { id: raw.Id, title: raw.Title, email: raw.EMail } : null;
       case 'usermulti':
@@ -615,24 +753,10 @@ export class SpService {
         return !!v;
       case 'multichoice':
         return Array.isArray(v) ? v : [];
-      case 'date': {
-        if (!v || typeof v !== 'string') {
-          return null;
-        }
-        // Mittag UTC, damit reine Datumswerte unabhängig von der Zeitzone auf dem richtigen Tag landen.
-        const d = toLocalDate(v);
-        return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), 12, 0, 0)).toISOString();
-      }
-      case 'datetime': {
-        if (!v || typeof v !== 'string') {
-          return null;
-        }
-        const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/.exec(v);
-        if (!m) {
-          return null;
-        }
-        return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] || 0), Number(m[5] || 0)).toISOString();
-      }
+      case 'date':
+      case 'datetime':
+        // Werte werden in saveItem umgerechnet; hier kommen nur leere Felder an.
+        return null;
       default:
         return v === undefined || v === null ? null : v;
     }

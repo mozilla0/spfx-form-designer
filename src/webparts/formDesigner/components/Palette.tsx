@@ -22,7 +22,7 @@ const PaletteItem: React.FC<{ field: ISpField; onAdd: (name: string) => void }> 
   });
   return (
     <div ref={setNodeRef} className={styles.paletteItem} style={{ opacity: isDragging ? 0.4 : 1 }} {...attributes} {...listeners} aria-label={t('Spalte {0} ins Formular ziehen', field.title)}>
-      <span style={{ color: '#8a8886', display: 'flex' }}>{GRIP}</span>
+      <span className={styles.grip}>{GRIP}</span>
       <span className={styles.paletteItemText}>
         <strong>{field.title}</strong>
         <span className={styles.typeLabel}>{fieldKindLabel(field.kind)}</span>

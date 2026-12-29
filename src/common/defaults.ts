@@ -1,6 +1,6 @@
 import { DefaultMode, IFieldSettings } from './model';
 import { FieldKind, FieldValue, FieldValues, ICurrentUser, ISpField } from './spTypes';
-import { addDays, addWorkdays, endOfMonth, formatDate, today, toIsoDate } from './dateUtils';
+import { addDays, addWorkdays, endOfMonth, formatDate, IWorkdayOptions, today, toIsoDate } from './dateUtils';
 import { t } from './i18n';
 import { findForbiddenCode } from './scriptPolicy';
 
@@ -68,7 +68,7 @@ function normalizeResult(kind: FieldKind, v: unknown): FieldValue {
 }
 
 /** Berechnet den Standardwert eines Felds für das Formular «Neu». */
-export function computeDefault(field: ISpField, settings: IFieldSettings, values: FieldValues, user: ICurrentUser | undefined): IDefaultResult {
+export function computeDefault(field: ISpField, settings: IFieldSettings, values: FieldValues, user: ICurrentUser | undefined, workdays: IWorkdayOptions = {}): IDefaultResult {
   const rule = settings.defaultValue;
   if (!rule || rule.mode === 'none') {
     return { has: false };
@@ -83,10 +83,10 @@ export function computeDefault(field: ISpField, settings: IFieldSettings, values
         v = addDays(today(), rule.days || 0);
         break;
       case 'workdaysPlus':
-        v = addWorkdays(today(), rule.days || 0);
+        v = addWorkdays(today(), rule.days || 0, workdays);
         break;
       case 'nextWorkday':
-        v = addWorkdays(today(), 1);
+        v = addWorkdays(today(), 1, workdays);
         break;
       case 'endOfMonth':
         v = endOfMonth(today());
@@ -116,7 +116,7 @@ export function computeDefault(field: ISpField, settings: IFieldSettings, values
         }
         // eslint-disable-next-line no-new-func
         const fn = new Function('today', 'addDays', 'addWorkdays', 'endOfMonth', 'field', 'user', `"use strict"; return (${formula}\n);`);
-        v = fn(today, addDays, addWorkdays, endOfMonth, (name: string) => values[name], user ? { displayName: user.title, email: user.email } : {});
+        v = fn(today, addDays, (d: unknown, n: number) => addWorkdays(d, n, workdays), endOfMonth, (name: string) => values[name], user ? { displayName: user.title, email: user.email } : {});
         break;
       }
     }

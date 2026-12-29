@@ -32,7 +32,9 @@ Alle drei liegen im selben Paket (`form-designer.sppkg`), damit sie immer dassel
 - Vorschau mit ausgeführtem Skript, optional mit einem bestehenden Element
 - Vorbelegung über URL-Parameter, mit Link-Generator
 - Darstellung je Formulartyp: Panel, Dialog oder ganze Seite, mit einstellbarer Breite
-- Mehrsprachig: Oberfläche auf Deutsch und Englisch, Formularinhalte übersetzbar
+- Mehrsprachig: Oberfläche auf Deutsch, Französisch, Italienisch und Englisch, Formularinhalte übersetzbar
+- Folgt dem Theme der Website und den Abschnittshintergründen (Fluent UI)
+- Anlagen, Feiertage bei Werktagen, Datumswerte in der Zeitzone der Website
 - Mehrere Formulare pro Inhaltstyp, Auswahl per URL-Parameter oder Zielgruppe
 - Externe Skript-Quellen nur aus dem eigenen Tenant oder aus den freigegebenen Skriptquellen
 - Bereitstellung mit Sicherung der bisherigen Konfiguration und «Zurücksetzen»
@@ -50,19 +52,20 @@ Alle drei liegen im selben Paket (`form-designer.sppkg`), damit sie immer dassel
 | Nachschlagen (einzeln/mehrere) | Auswahlliste | `{ id, title }` / Array davon |
 | Verwaltete Metadaten (einzeln/mehrere) | Begriffsauswahl mit Suche | `{ termGuid, label }` / Array davon |
 | Link oder Bild | URL und Beschreibung | `{ url, description }` |
+| Anlagen | Dateien hinzufügen/entfernen | Array von `{ name, url }` |
 | Berechnet | nur Anzeige | `'Text'` (formatiert von SharePoint) |
 
-Anlagen, Ort, Bild- und Taxonomie-Spalten mit eigener Benutzeroberfläche (z. B. «Bild» als Dateiupload) werden angezeigt, aber noch nicht bearbeitet.
+«Anlagen» erscheint in der Spaltenliste, sobald Anlagen auf der Liste aktiviert sind. Ort- und Bild-Spalten (Bild als Dateiupload) werden angezeigt, aber noch nicht bearbeitet.
 
 Verwaltete Metadaten und Links werden über `ValidateUpdateListItem` gespeichert; beim Speichern entsteht dadurch je nach Versionierung eine zusätzliche Version.
 
 ## Mehrsprachigkeit
 
-**Oberfläche:** Designer, Formulare, Panel, Dialog und alle Meldungen erscheinen auf Deutsch oder Englisch – je nach Sprache der SharePoint-Seite (Deutsch für alle `de-*`-Kulturen, sonst Englisch). Datumswerte werden im Format der Kultur angezeigt und eingegeben, z. B. `03.11.2026` (de-CH) oder `11/03/2026` (en-US).
+**Oberfläche:** Designer, Formulare, Panel, Dialog und alle Meldungen erscheinen auf Deutsch, Französisch, Italienisch oder Englisch – je nach Sprache der SharePoint-Seite (andere Sprachen: Englisch). Datumswerte werden im Format der Kultur angezeigt und eingegeben, z. B. `03.11.2026` (de-CH) oder `11/03/2026` (en-US). Das Diagnoseprotokoll in der Konsole ist immer englisch.
 
 **Formularinhalte:** In der Ansicht «Übersetzungen» des Designers lassen sich Titel, Untertitel, Tabs, Abschnitte, Feldbezeichnungen, Hilfetexte und eigene Fehlermeldungen übersetzen. Dort wird auch festgelegt, in welcher Sprache die Texte erfasst sind. Fehlt eine Übersetzung, erscheint der erfasste Text. In der Vorschau lässt sich die Sprache umschalten.
 
-Technisch sind die deutschen Texte zugleich die Schlüssel (`t('Speichern')`), die englischen stehen in `src/common/i18n.en.ts`. Ein Unit-Test prüft, dass zu jedem Text eine Übersetzung existiert.
+Technisch sind die deutschen Texte zugleich die Schlüssel (`t('Speichern')`), die Übersetzungen stehen in `src/common/i18n.en.ts`, `i18n.fr.ts` und `i18n.it.ts`. Ein Unit-Test prüft, dass zu jedem Text alle Übersetzungen existieren.
 
 ## Vorbelegung per URL
 
@@ -190,6 +193,10 @@ Sinnvoll, wenn die Panel-Erweiterung nicht auf der Liste registriert ist oder da
 - Das Element merkt sich nicht, mit welchem Formular es erfasst wurde.
 - Ausgeblendete Felder sind kein Zugriffsschutz: Die Werte bleiben in Listenansichten und über die API lesbar.
 
+## Feiertage
+
+Unter «Titel und Tabs» › «Feiertage» lassen sich Feiertage einzeln wählen und weitere freie Tage erfassen (`2026-12-31` einmalig, `12-24` jedes Jahr). Sie zählen bei Werktagen nicht mit: in Standardwerten, Formeln und `form.date.addWorkdays`. Ohne Auswahl gelten Montag bis Freitag. Feiertage unterscheiden sich je nach Kanton und Gemeinde; es gibt darum bewusst keine Vorauswahl.
+
 ## Kopfbereich
 
 Unter «Titel und Tabs» › «Kopfbereich»: Stil (schlicht, mit Akzentlinie, farbiges Band), Untertitel mit Platzhaltern, Fluent-UI-Icon, Logo oder Bild (URL oder Upload nach «Websiteobjekte/FormDesigner/Bilder»), Position des Bilds und Akzentfarbe. Beim farbigen Band wird die Schriftfarbe automatisch nach Kontrast gewählt.
@@ -236,7 +243,7 @@ In der Bibliothek «Websiteobjekte» (Site Assets) der Website, Ordner `FormDesi
 
 Der Inhaltstyp erhält `New/Edit/DisplayFormClientSideComponentId` (ID der Runtime) und in `…ClientSideComponentProperties` den Pfad zur Definition (`{"definitionUrl": "…"}`).
 
-Website-Mitglieder brauchen Lesezugriff auf «Websiteobjekte» (Standard).
+Der Ordner wird beim Öffnen des Designers durch einen Besitzer und bei jedem Bereitstellen abgesichert: Die Vererbung wird unterbrochen, Schreibrollen ohne «Berechtigungen verwalten» werden durch «Lesen» ersetzt. Speichern und bereitstellen können damit nur Website-Besitzer. Später von Hand vergebene Schreibrechte entfernt der Designer beim nächsten Mal wieder. Die Runtime lädt Definitionen nur aus diesem Ordner.
 
 ## Formular-Skript
 
@@ -268,7 +275,7 @@ form.onBeforeSave(async () => {
 | `form.showMessage(text, art)` | `'info'`, `'warning'`, `'error'`, `'success'` |
 | `form.type` · `form.title` | Formulartyp und Titel |
 | `form.urlParams` | Alle Query-Parameter der Formular-URL |
-| `form.date` | `today`, `addDays`, `addWorkdays`, `endOfMonth`, `format`, `iso` |
+| `form.date` | `today`, `addDays`, `addWorkdays`, `isHoliday`, `endOfMonth`, `format`, `iso` |
 | `form.onAfterSave(fn)` | Nach dem Speichern, erhält die Element-ID; bei einem Fehler bleibt das Formular mit Meldung offen |
 | `form.elevated.createItem(ziel, felder)` | Eintrag in einer Liste ohne eigene Rechte erstellen; braucht die [Azure Function](api/README.de.md) |
 | `form.libs.<Name>` | Bibliothek aus den Skript-Quellen |
@@ -285,7 +292,7 @@ Externe `.js`-Dateien werden in der Ansicht «JavaScript» unter «Skript-Quelle
 
 Die freigegebenen Quellen liest der Form Designer aus der Content Security Policy der SharePoint-Seite; sie enthält auch Standardquellen von Microsoft. Ist sie nicht lesbar, werden alle Quellen ausserhalb des Tenants abgelehnt. Geprüft wird im Designer, beim Bereitstellen und bei jedem Öffnen des Formulars. Wird eine Quelle abgelehnt, läuft das Formular-Skript nicht und das Formular zeigt eine Meldung.
 
-Formular-Skript und Formeln dürfen selbst keinen Code nachladen (`import()`, `eval`, `new Function`, `<script>` usw.). Diese Prüfung ist eine Leitplanke und keine Sandbox: Wer die Definition in «Websiteobjekte/FormDesigner» bearbeiten darf, kann Code hinterlegen, der mit den Rechten der Benutzer läuft. Schreibrechte auf diesen Ordner daher auf Website-Besitzer beschränken.
+Formular-Skript und Formeln dürfen selbst keinen Code nachladen (`import()`, `eval`, `new Function`, `<script>` usw.). Diese Prüfung ist eine Leitplanke und keine Sandbox: Skripte laufen mit den Rechten der Person, die das Formular öffnet. Deshalb schützt der Designer den Ordner mit den Definitionen (siehe «Speicherort der Definitionen»).
 
 ## Entwicklung
 
@@ -309,9 +316,7 @@ Für `npm run start` in `config/serve.json` den Tenant und die Liste eintragen.
 
 ## Bekannte Grenzen
 
-- `addWorkdays` berücksichtigt keine Feiertage.
-- Datumswerte werden in der Zeitzone des Browsers dargestellt.
-- Personen- und Nachschlagefelder mit Mehrfachauswahl, URL-, Taxonomie- und Anlagenfelder sind noch nicht editierbar.
-- Die Oberfläche unterstützt Deutsch und Englisch; das Diagnoseprotokoll in der Konsole ist deutsch.
-- Begriffe aus verwalteten Metadaten werden bis zu sechs Ebenen tief geladen.
+- «Heute» in Standardwerten und Regeln richtet sich nach dem Browser; gespeicherte Datumswerte werden in der Zeitzone der Website angezeigt.
+- Beim Löschen und Hochladen von Anlagen entsteht je nach Versionierung pro Datei eine zusätzliche Version.
+- Ort- und Bild-Spalten (Bild als Dateiupload) werden angezeigt, aber noch nicht bearbeitet.
 - Formular-Skript und Formeln verwenden `new Function`. Sollte SharePoint Online `unsafe-eval` per Content Security Policy unterbinden, braucht es dafür eine Alternative.

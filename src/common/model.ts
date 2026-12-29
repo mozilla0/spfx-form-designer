@@ -4,6 +4,8 @@
  * und von der Runtime (Form Customizer) gelesen.
  */
 
+import { IHolidaySettings } from './holidays';
+import { getLanguage, t } from './i18n';
 import { IScriptSource } from './scriptPolicy';
 
 export type FormMode = 'new' | 'edit' | 'display';
@@ -103,7 +105,7 @@ export interface IFormHeader {
 }
 
 /** Sprache der Formularinhalte. */
-export type ContentLanguage = 'de' | 'en';
+export type ContentLanguage = 'de' | 'en' | 'fr' | 'it';
 
 export interface IFormDefinition {
   schemaVersion: 1;
@@ -120,6 +122,8 @@ export interface IFormDefinition {
   sections: ISection[];
   fields: Record<string, IFieldSettings>;
   script: string;
+  /** Feiertage, die bei Werktagen übersprungen werden. */
+  holidays?: IHolidaySettings;
   /** Externe Skript-Dateien, die vor dem Formular-Skript geladen werden. */
   scriptSources?: IScriptSource[];
   /** Weitere Formulare desselben Inhaltstyps; nur in der obersten Definition. */
@@ -194,9 +198,10 @@ export function createDefinition(fieldNames: string[]): IFormDefinition {
   }
   return {
     schemaVersion: 1,
-    titles: { new: 'Neues Element', edit: '{Title} bearbeiten', display: '{Title}' },
-    tabs: [{ id: tabId, label: 'Allgemein' }],
-    sections: [{ id: newId('sec'), tabId, title: 'Allgemein', columns: 2, fields: fieldNames.slice() }],
+    baseLanguage: getLanguage(),
+    titles: { new: t('Neues Element'), edit: t('{Title} bearbeiten'), display: '{Title}' },
+    tabs: [{ id: tabId, label: t('Allgemein') }],
+    sections: [{ id: newId('sec'), tabId, title: t('Allgemein'), columns: 2, fields: fieldNames.slice() }],
     fields,
     script: '',
     layout: { panelSize: 'default' }
@@ -235,11 +240,12 @@ function normalizeForm(def: IFormDefinition): IFormDefinition {
   return {
     schemaVersion: 1,
     titles: { ...{ new: '', edit: '', display: '' }, ...(def.titles || {}) },
-    tabs: def.tabs && def.tabs.length ? def.tabs : [{ id: newId('tab'), label: 'Allgemein' }],
+    tabs: def.tabs && def.tabs.length ? def.tabs : [{ id: newId('tab'), label: t('Allgemein') }],
     sections: def.sections || [],
     fields,
     script: def.script || '',
     scriptSources: def.scriptSources || [],
+    holidays: { days: (def.holidays && def.holidays.days) || [], custom: (def.holidays && def.holidays.custom) || [] },
     layout: { panelSize: 'default', ...(def.layout || {}) },
     header: { imagePosition: 'left', style: 'plain', ...(def.header || {}) },
     baseLanguage: def.baseLanguage || 'de',

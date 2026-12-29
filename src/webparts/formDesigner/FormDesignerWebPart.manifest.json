@@ -7,13 +7,13 @@
   "manifestVersion": 2,
   "requiresCustomScript": false,
   "supportedHosts": ["SharePointWebPart", "SharePointFullPage"],
-  "supportsThemeVariants": false,
+  "supportsThemeVariants": true,
   "supportsFullBleed": true,
   "preconfiguredEntries": [{
     "groupId": "5c03119e-3074-46fd-976b-c60198311f70",
     "group": { "default": "Advanced" },
     "title": { "default": "Form Designer" },
-    "description": { "default": "WYSIWYG designer for SharePoint list forms", "de-DE": "WYSIWYG-Designer für SharePoint-Listenformulare", "de-CH": "WYSIWYG-Designer für SharePoint-Listenformulare" },
+    "description": { "default": "WYSIWYG designer for SharePoint list forms", "de-DE": "WYSIWYG-Designer für SharePoint-Listenformulare", "de-CH": "WYSIWYG-Designer für SharePoint-Listenformulare", "fr-FR": "Concepteur WYSIWYG de formulaires de liste SharePoint", "it-IT": "Designer WYSIWYG per moduli di elenchi SharePoint" },
     "officeFabricIconFontName": "FormLibrary",
     "properties": {}
   }]

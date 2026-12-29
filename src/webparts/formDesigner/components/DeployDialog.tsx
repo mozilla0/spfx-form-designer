@@ -1,11 +1,12 @@
 import * as React from 'react';
-import { Checkbox, DefaultButton, Dialog, DialogFooter, DialogType, Icon, MessageBar, MessageBarType, PrimaryButton, Spinner, SpinnerSize, Stack, Text } from '@fluentui/react';
+import { Checkbox, DefaultButton, Dialog, DialogFooter, DialogType, Icon, MessageBar, MessageBarType, PrimaryButton, Spinner, SpinnerSize, Stack, Text, useTheme } from '@fluentui/react';
 import { PANEL_COMPONENT_ID, RUNTIME_COMPONENT_ID } from '../../../common/constants';
 import { displayModeOf, IFormBackup, IFormDefinition, IRuntimeProperties } from '../../../common/model';
 import { checkScriptSyntax } from '../../../common/scriptEngine';
 import { findForbiddenCode } from '../../../common/scriptPolicy';
 import { verifyScriptSources } from '../../../common/scriptLoader';
 import { validateVariants } from '../../../common/variants';
+import { errorText } from '../../../common/theme';
 import { ContentTypeFormUpdate, IContentTypeInfo, SpService } from '../../../common/spService';
 import { t } from '../../../common/i18n';
 
@@ -35,11 +36,12 @@ function isForeign(id: string | null | undefined): boolean {
 }
 
 const STEP_ICONS: Record<StepState, string> = { pending: 'CircleRing', running: 'Sync', done: 'CompletedSolid', error: 'StatusErrorFull' };
-const STEP_COLORS: Record<StepState, string> = { pending: '#8a8886', running: '#0f6cbd', done: '#107c10', error: '#a4262c' };
 
 /** Stellt die Formulardefinition bereit und verknüpft die Runtime mit dem Inhaltstyp. */
 export const DeployDialog: React.FC<IDeployDialogProps> = (p) => {
   const ct = p.contentType;
+  const { palette, semanticColors } = useTheme();
+  const stepColors: Record<StepState, string> = { pending: semanticColors.bodySubtext, running: palette.themePrimary, done: semanticColors.successIcon, error: semanticColors.errorIcon };
   const [forms, setForms] = React.useState({ new: true, edit: true, display: true });
   const [replaceForeign, setReplaceForeign] = React.useState(false);
   const [steps, setSteps] = React.useState<IStep[]>([]);
@@ -55,7 +57,7 @@ export const DeployDialog: React.FC<IDeployDialogProps> = (p) => {
   const canStart = phase === 'idle' && !noneSelected && (!foreign || replaceForeign);
 
   const run = async (): Promise<void> => {
-    const labels = [t('Formulare, Skripte und Skript-Quellen prüfen'), t('Bisherige Formularkonfiguration sichern'), t('Formulardefinition veröffentlichen'), t('Runtime mit dem Inhaltstyp verknüpfen'), usesOverlay ? t('Panel-Erweiterung auf der Liste registrieren') : t('Panel-Erweiterung von der Liste entfernen')];
+    const labels = [t('Formulare, Skripte und Skript-Quellen prüfen'), t('Definitionsordner absichern (nur Besitzer dürfen schreiben)'), t('Bisherige Formularkonfiguration sichern'), t('Formulardefinition veröffentlichen'), t('Runtime mit dem Inhaltstyp verknüpfen'), usesOverlay ? t('Panel-Erweiterung auf der Liste registrieren') : t('Panel-Erweiterung von der Liste entfernen')];
     let current: IStep[] = labels.map((label) => ({ label, state: 'pending' as StepState }));
     const mark = (i: number, state: StepState): void => {
       current = current.map((s, idx) => (idx === i ? { ...s, state } : s));
@@ -83,6 +85,10 @@ export const DeployDialog: React.FC<IDeployDialogProps> = (p) => {
         }
         await verifyScriptSources(d.scriptSources || []);
       }
+      mark(i++, 'done');
+
+      mark(i, 'running');
+      await p.sp.secureDefinitionFolder();
       mark(i++, 'done');
 
       mark(i, 'running');
@@ -203,7 +209,7 @@ export const DeployDialog: React.FC<IDeployDialogProps> = (p) => {
           <Stack tokens={{ childrenGap: 6 }} role="list">
             {steps.map((s) => (
               <Stack key={s.label} horizontal verticalAlign="center" tokens={{ childrenGap: 8 }} role="listitem">
-                {s.state === 'running' ? <Spinner size={SpinnerSize.xSmall} /> : <Icon iconName={STEP_ICONS[s.state]} styles={{ root: { color: STEP_COLORS[s.state] } }} />}
+                {s.state === 'running' ? <Spinner size={SpinnerSize.xSmall} /> : <Icon iconName={STEP_ICONS[s.state]} styles={{ root: { color: stepColors[s.state] } }} />}
                 <Text>{s.label}</Text>
               </Stack>
             ))}
@@ -213,7 +219,7 @@ export const DeployDialog: React.FC<IDeployDialogProps> = (p) => {
         {phase === 'done' && <MessageBar messageBarType={MessageBarType.success}>{t('Bereitgestellt. Die Liste öffnet ab sofort die neuen Formulare.')}</MessageBar>}
         {phase === 'restored' && <MessageBar messageBarType={MessageBarType.success}>{t('Die vorherige Formularkonfiguration ist wiederhergestellt.')}</MessageBar>}
         {error && <MessageBar messageBarType={MessageBarType.error}>{error}</MessageBar>}
-        {noneSelected && phase === 'idle' && <Text styles={{ root: { color: '#a4262c' } }}>{t('Mindestens ein Formular auswählen.')}</Text>}
+        {noneSelected && phase === 'idle' && <Text styles={errorText}>{t('Mindestens ein Formular auswählen.')}</Text>}
       </Stack>
       <DialogFooter>
         {(ours || phase === 'done') && phase !== 'running' && phase !== 'restored' && <DefaultButton text={t('Zurücksetzen')} onClick={() => restore().catch(() => undefined)} />}

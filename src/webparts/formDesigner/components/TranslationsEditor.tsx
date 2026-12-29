@@ -3,7 +3,8 @@ import { Dropdown, Stack, Text, TextField } from '@fluentui/react';
 import { ContentLanguage, IFormDefinition } from '../../../common/model';
 import { ISpField } from '../../../common/spTypes';
 import { translatableTexts } from '../../../common/translate';
-import { t } from '../../../common/i18n';
+import { subtext } from '../../../common/theme';
+import { LANGUAGES, languageName, t } from '../../../common/i18n';
 import styles from './FormDesigner.module.scss';
 
 export interface ITranslationsEditorProps {
@@ -12,14 +13,12 @@ export interface ITranslationsEditorProps {
   onChange: (def: IFormDefinition) => void;
 }
 
-function languageName(lang: ContentLanguage): string {
-  return lang === 'de' ? t('Deutsch') : t('Englisch');
-}
-
 /** Übersetzt Titel, Tabs, Abschnitte, Feldbezeichnungen, Hilfetexte und Fehlermeldungen. */
 export const TranslationsEditor: React.FC<ITranslationsEditorProps> = ({ definition, fieldsByName, onChange }) => {
   const base: ContentLanguage = definition.baseLanguage || 'de';
-  const target: ContentLanguage = base === 'de' ? 'en' : 'de';
+  const targets = LANGUAGES.filter((l) => l !== base);
+  const [wanted, setWanted] = React.useState<ContentLanguage>(targets[0]);
+  const target: ContentLanguage = wanted === base ? targets[0] : wanted;
   const texts = translatableTexts(definition, fieldsByName).filter((x) => x.base.trim() !== '');
   const current = (definition.translations && definition.translations[target]) || {};
   const done = texts.filter((x) => current[x.key] && current[x.key].trim()).length;
@@ -39,13 +38,11 @@ export const TranslationsEditor: React.FC<ITranslationsEditorProps> = ({ definit
         <Dropdown
           label={t('Sprache der erfassten Texte')}
           selectedKey={base}
-          options={[
-            { key: 'de', text: t('Deutsch') },
-            { key: 'en', text: t('Englisch') }
-          ]}
+          options={LANGUAGES.map((l) => ({ key: l, text: languageName(l) }))}
           styles={{ root: { width: 220 } }}
           onChange={(_, o) => o && onChange({ ...definition, baseLanguage: o.key as ContentLanguage })}
         />
+        <Dropdown label={t('Übersetzen nach')} selectedKey={target} options={targets.map((l) => ({ key: l, text: languageName(l) }))} styles={{ root: { width: 220 } }} onChange={(_, o) => o && setWanted(o.key as ContentLanguage)} />
         <Text styles={{ root: { paddingBottom: 6 } }}>
           {t('Übersetzung nach {0}: {1} von {2} Texten', languageName(target), done, texts.length)}
         </Text>
@@ -68,7 +65,7 @@ export const TranslationsEditor: React.FC<ITranslationsEditorProps> = ({ definit
           return (
             <React.Fragment key={x.key}>
               {header}
-              <Text variant="small" styles={{ root: { color: '#605e5c' } }}>{x.description}</Text>
+              <Text variant="small" styles={subtext}>{x.description}</Text>
               <Text styles={{ root: { overflowWrap: 'anywhere' } }}>{x.base}</Text>
               <TextField ariaLabel={`${x.description} – ${languageName(target)}`} value={current[x.key] || ''} placeholder={x.base} onChange={(_, v) => setText(x.key, v || '')} />
             </React.Fragment>

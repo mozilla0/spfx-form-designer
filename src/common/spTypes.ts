@@ -16,6 +16,7 @@ export type FieldKind =
   | 'taxonomy'
   | 'taxonomymulti'
   | 'url'
+  | 'attachments'
   | 'calculated'
   | 'unsupported';
 
@@ -60,11 +61,20 @@ export interface IUrlValue {
   description: string;
 }
 
+/** Anlage: gespeichert (url), neu (file) oder zum Löschen vorgemerkt (deleted). */
+export interface IAttachmentValue {
+  name: string;
+  url?: string;
+  file?: File;
+  deleted?: boolean;
+}
+
 /**
  * Interne Werte im Formular:
  * text/note/choice/calculated: string · number: string (Eingabe) · multichoice: string[] · boolean: boolean
  * date: 'YYYY-MM-DD' · datetime: 'YYYY-MM-DDTHH:mm' (lokal) · user: IUserValue · usermulti: IUserValue[]
  * lookup: ILookupValue · lookupmulti: ILookupValue[] · taxonomy: ITermValue · taxonomymulti: ITermValue[] · url: IUrlValue
+ * attachments: IAttachmentValue[]
  */
 export type FieldValue =
   | string
@@ -77,6 +87,7 @@ export type FieldValue =
   | ITermValue
   | ITermValue[]
   | IUrlValue
+  | IAttachmentValue[]
   | null
   | undefined;
 
@@ -121,6 +132,8 @@ export function fieldKindLabel(kind: FieldKind): string {
       return t('Verwaltete Metadaten (mehrere)');
     case 'url':
       return t('Link oder Bild');
+    case 'attachments':
+      return t('Anlagen');
     case 'calculated':
       return t('Berechnet (nur Anzeige)');
     default:
@@ -133,6 +146,12 @@ function itemText(v: unknown): string {
     return v === undefined || v === null ? '' : String(v);
   }
   const o = v as Record<string, unknown>;
+  if (o.deleted) {
+    return '';
+  }
+  if (typeof o.name === 'string') {
+    return o.name;
+  }
   if (typeof o.title === 'string') {
     return o.title;
   }
@@ -150,7 +169,7 @@ export function isEmptyValue(v: FieldValue): boolean {
     return true;
   }
   if (Array.isArray(v)) {
-    return v.length === 0;
+    return (v as unknown[]).every((x) => !!x && typeof x === 'object' && (x as IAttachmentValue).deleted === true);
   }
   if (typeof v === 'object' && 'url' in v) {
     return !(v as IUrlValue).url;
